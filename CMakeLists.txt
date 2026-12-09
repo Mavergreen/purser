@@ -52,11 +52,23 @@ if(NOT PURSER_UPDATER_RC EQUAL 0 OR PURSER_UPDATER_APP STREQUAL "")
   message(FATAL_ERROR "purser is not in shipyard's product registry (product-name.sh updater-app purser exited ${PURSER_UPDATER_RC})")
 endif()
 
+mavericks_add_updater_app(
+  PRODUCT purser
+  PRODUCT_NAME "Mavericks Purser"
+  ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns"
+  VERSION "${PURSER_VERSION}"
+  CONFIRM_TITLE "Mavericks Purser updated"
+  CONFIRM_BODY "Quit and reopen Purser to use the new version.")
+
+set_source_files_properties("${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns" PROPERTIES
+  MACOSX_PACKAGE_LOCATION Resources)
+
 add_executable(purser MACOSX_BUNDLE
   src/mac/main.m
   src/mac/AppDelegate.m
   src/mac/PURMac.m
   src/mac/PURStatusController.m
+  "${CMAKE_CURRENT_SOURCE_DIR}/resources/AppIcon.icns"
   "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-yyjson")
 set_target_properties(purser PROPERTIES
   OUTPUT_NAME Purser

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><script src="three.min.js"></script><script src="iconkit.js"></script></head>
+<body>
+<script>
+// Purser's icon: two stacks of gold coins, the taller one topped by a coin struck with an anchor.
+
+var R = 0.62, H = 0.13;
+
+function lathe(points, segments) {
+  return new THREE.LatheGeometry(points.map(function (p) { return new THREE.Vector2(p[0], p[1]); }), segments || 64);
+}
+
+// A coin from y = 0 to y = H: flat faces, a raised rim on each, a slightly rounded edge.
+function coinGeometry() {
+  var e = 0.012, rim = 0.018;
+  return lathe([[0, H - rim], [R * 0.84, H - rim], [R * 0.87, H], [R - e, H], [R, H - e], [R, e], [R - e, 0],
+                [R * 0.87, 0], [R * 0.84, rim], [0, rim]], 96);
+}
+
+// The edge's milling: fine vertical lines around the side.
+function reedingTexture() {
+  return IK.texture(1024, 8, function (g, w, h) {
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
+    g.fillStyle = "#c4c4c4";
+    for (var x = 0; x < w; x += 8) g.fillRect(x, 0, 3, h);
+  });
+}
+
+// The top coin's face: a beaded ring and an anchor, in relief by shading only.
+function faceTexture() {
+  return IK.texture(512, 512, function (g, w, h) {
+    g.fillStyle = "#ffffff"; g.fillRect(0, 0, w, h);
+    g.translate(w / 2, h / 2);
+    g.fillStyle = "#cfcfcf";
+    for (var i = 0; i < 48; i++) {
+      var a = i / 48 * Math.PI * 2;
+      g.beginPath(); g.arc(Math.cos(a) * 205, Math.sin(a) * 205, 7, 0, Math.PI * 2); g.fill();
+    }
+    g.strokeStyle = "#c2c2c2"; g.lineWidth = 22; g.lineCap = "round";
+    g.beginPath(); g.moveTo(0, -120); g.lineTo(0, 120); g.stroke();
+    g.beginPath(); g.moveTo(-60, -70); g.lineTo(60, -70); g.stroke();
+    g.beginPath(); g.arc(0, -138, 24, 0, Math.PI * 2); g.stroke();
+    g.beginPath(); g.arc(0, 40, 92, Math.PI * 0.15, Math.PI * 0.85); g.stroke();
+    g.beginPath(); g.moveTo(-88, 70); g.lineTo(-112, 52); g.moveTo(88, 70); g.lineTo(112, 52); g.stroke();
+  });
+}
+
+function build(renderer) {
+  var scene = new THREE.Scene(); scene.environment = IK.environment(renderer);
+  var group = new THREE.Group(); scene.add(group);
+  var gold = new THREE.MeshStandardMaterial({ color: IK.color(0xf2c75a), metalness: 0.75, roughness: 0.3, envMapIntensity: 1.8 });
+  var reed = reedingTexture(); reed.wrapS = reed.wrapT = THREE.RepeatWrapping;
+  var edgeGold = new THREE.MeshStandardMaterial({ color: IK.color(0xeabb50), metalness: 0.75, roughness: 0.35, envMapIntensity: 1.8, map: reed, bumpMap: reed, bumpScale: 0.004 });
+  var faceGold = new THREE.MeshStandardMaterial({ color: IK.color(0xf6cf66), metalness: 0.75, roughness: 0.28, envMapIntensity: 1.8, map: faceTexture() });
+  var geo = coinGeometry();
+  var side = new THREE.CylinderGeometry(R + 0.001, R + 0.001, H - 0.03, 96, 1, true); side.translate(0, H / 2, 0);
+  var face = new THREE.CircleGeometry(R * 0.84, 64); face.rotateX(-Math.PI / 2);
+  var rnd = IK.random(5);
+
+  function coin(x, y, z, turn, top) {
+    var c = new THREE.Group();
+    var body = new THREE.Mesh(geo, gold); body.castShadow = true; body.receiveShadow = true; c.add(body);
+    var edge = new THREE.Mesh(side, edgeGold); edge.castShadow = true; c.add(edge);
+    if (top) { var f = new THREE.Mesh(face, faceGold); f.position.y = H - 0.017; f.receiveShadow = true; c.add(f); }
+    c.position.set(x, y, z); c.rotation.y = turn; group.add(c);
+  }
+  function stack(x, z, count) {
+    for (var i = 0; i < count; i++)
+      coin(x + (rnd() - 0.5) * 0.05, i * H, z + (rnd() - 0.5) * 0.05, rnd() * 6, i === count - 1);
+  }
+  stack(-0.42, -0.25, 13);
+  stack(0.5, 0.3, 7);
+
+  group.rotation.y = -6 * Math.PI / 180;
+  scene.add(IK.groundShadow(2.0, function (x, z) {
+    var c = Math.cos(-group.rotation.y), s = Math.sin(-group.rotation.y);
+    function d(cx, cz) { var px = cx * c - cz * s, pz = cx * s + cz * c; return Math.hypot(x - px, z - pz) - R; }
+    return Math.min(d(-0.42, -0.25), d(0.5, 0.3));
+  }, [{ inside: 0.04, blur: 0.07, opacity: 0.6 }, { inside: 0.10, blur: 0.16, opacity: 0.3 }]));
+
+  IK.addLights(scene, 2.0, { x: -1.5, z: 3.5, key: 1.1, fill: 0.95 });
+  var camera = IK.camera(22, 12, new THREE.Vector3(0, 0.9, 0), 18);
+  IK.frame(camera, [group]);
+  return { scene: scene, camera: camera };
+}
+
+IK.renderIcon(build);
+</script>
+</body>
+</html>
