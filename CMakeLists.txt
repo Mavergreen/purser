@@ -46,9 +46,17 @@ add_custom_command(OUTPUT "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-yyjson"
 set_source_files_properties("${CMAKE_CURRENT_BINARY_DIR}/LICENSE-yyjson" PROPERTIES
   MACOSX_PACKAGE_LOCATION Resources GENERATED TRUE)
 
+execute_process(COMMAND sh "${MavericksShipyard_SCRIPTS}/product-name.sh" updater-app purser
+  OUTPUT_VARIABLE PURSER_UPDATER_APP OUTPUT_STRIP_TRAILING_WHITESPACE RESULT_VARIABLE PURSER_UPDATER_RC)
+if(NOT PURSER_UPDATER_RC EQUAL 0 OR PURSER_UPDATER_APP STREQUAL "")
+  message(FATAL_ERROR "purser is not in shipyard's product registry (product-name.sh updater-app purser exited ${PURSER_UPDATER_RC})")
+endif()
+
 add_executable(purser MACOSX_BUNDLE
   src/mac/main.m
   src/mac/AppDelegate.m
+  src/mac/PURMac.m
+  src/mac/PURStatusController.m
   "${CMAKE_CURRENT_BINARY_DIR}/LICENSE-yyjson")
 set_target_properties(purser PROPERTIES
   OUTPUT_NAME Purser
@@ -57,5 +65,8 @@ set_target_properties(purser PROPERTIES
   MACOSX_BUNDLE_SHORT_VERSION_STRING "${PURSER_VERSION}")
 # spec: the compat guard's strict Objective-C analyzer reads sends best from optimized code
 target_compile_options(purser PRIVATE -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -Os)
+target_compile_definitions(purser PRIVATE
+  PURSER_VERSION="${PURSER_VERSION}"
+  PURSER_UPDATER_APP_PATH="/${PURSER_UPDATER_APP}")
 target_link_libraries(purser PRIVATE purser_core "-framework Cocoa" "-framework Security")
 mavericks_assert_binary_compatible(purser)
