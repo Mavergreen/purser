@@ -25,3 +25,17 @@ Updated 2 min ago                         (disabled)
 Check for Updates…
 Quit
 ```
+
+## Claude login renewal
+
+Claude Code's access token lasts about eight hours. When Purser finds it expired (and the refresh
+token still valid), it has the `claude` CLI renew its own login; Purser never writes the credentials.
+It runs `/usr/bin/script -q /dev/null <claude>` (a pseudo-terminal, as CodexBar does), writes
+`/status` and a carriage return every 0.8 s, and stops it after 8 s. `/status` is a local command:
+no prompt reaches the model. Success means `expiresAt` in the credentials file moved later. After a
+failure Purser waits 30 minutes before trying again.
+
+`claude` is looked for at `/usr/local/mavergreen/bin/claude`, then on `PATH`.
+
+Still to try once a token on the maintainer's 10.9 box has expired: whether `claude auth status` or
+`claude doctor` renews the login more cheaply; if one does, it replaces the pseudo-terminal session.

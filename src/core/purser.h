@@ -110,8 +110,9 @@ int pur_menu_rows(pur_provider selected, const pur_state *s, int64_t now, const 
 void pur_icon_alpha(pur_provider p, double remaining, int stale, uint8_t out[36 * 36]);
 
 int pur_find_claude(const char *path_env, int (*is_exec)(const char *path), char *out, size_t n);
-int pur_run_with_timeout(char *const argv[], const char *stdin_line, double resend_every_s, int timeout_s);
-extern const char *const PUR_RENEW_ARGV_TAIL[];
-extern const char *PUR_RENEW_STDIN_LINE;
+int pur_run_with_timeout(char *const argv[], const char *cwd, const char *stdin_line, double resend_every_s,
+                         int timeout_s);
+void pur_renew_argv(const char *claude, const char *argv[5]);
+extern const char *const PUR_RENEW_STDIN_LINE;
 
 #endif
