@@ -107,7 +107,7 @@ int pur_status_line(pur_status st, pur_provider p, char *buf, size_t n);
 int pur_menu_rows(pur_provider selected, const pur_state *s, int64_t now, const char *weekly_reset_text,
                   const char *five_hour_reset_text, pur_row *rows, int max);
 
-void pur_icon_alpha(pur_provider p, double remaining, int stale, uint8_t out[36 * 36]);
+void pur_icon_alpha(double remaining, int stale, uint8_t out[36 * 36]);
 
 int pur_find_claude(const char *path_env, int (*is_exec)(const char *path), char *out, size_t n);
 int pur_run_with_timeout(char *const argv[], const char *cwd, const char *stdin_line, double resend_every_s,

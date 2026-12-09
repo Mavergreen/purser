@@ -25,13 +25,13 @@ NSString *PURResetText(int64_t resetsAt, pur_reset_form form, NSTimeZone *tz, NS
   return [f stringFromDate:[NSDate dateWithTimeIntervalSince1970:(NSTimeInterval)resetsAt]];
 }
 
-NSImage *PURIconImage(pur_provider p, double remaining, BOOL stale) {
+NSImage *PURIconImage(double remaining, BOOL stale) {
   uint8_t alpha[36 * 36];
   NSBitmapImageRep *rep;
   unsigned char *data;
   NSInteger row, x, rowBytes;
   NSImage *image;
-  pur_icon_alpha(p, remaining, stale ? 1 : 0, alpha);
+  pur_icon_alpha(remaining, stale ? 1 : 0, alpha);
   rep = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:NULL
                                                 pixelsWide:36
                                                 pixelsHigh:36

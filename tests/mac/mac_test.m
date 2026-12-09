@@ -31,7 +31,7 @@ static void reset_text_tests(void) {
 }
 
 static void icon_tests(void) {
-  NSImage *img = PURIconImage(PUR_CODEX, 50, NO);
+  NSImage *img = PURIconImage(50, NO);
   NSBitmapImageRep *rep;
   CHECK([img isTemplate]);
   CHECK_NEAR([img size].width, 18, 1e-9);
@@ -43,7 +43,7 @@ static void icon_tests(void) {
   CHECK_INT([rep pixelsHigh], 36);
   CHECK_NEAR([[rep colorAtX:7 y:35 - 22] alphaComponent], 1.0, 0.03);
   CHECK_NEAR([[rep colorAtX:28 y:35 - 18] alphaComponent], 0.28, 0.03);
-  CHECK_NEAR([[rep colorAtX:10 y:35 - 21] alphaComponent], 0.0, 0.03);
+  CHECK_NEAR([[rep colorAtX:3 y:35 - 14] alphaComponent], 0.0, 0.03);
 }
 
 static void defaults_tests(void) {

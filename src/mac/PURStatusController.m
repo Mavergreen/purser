@@ -76,7 +76,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   pur_provider p = [self selected];
   pur_state *s = &_states[p];
   double remaining = (s->has_last && s->last.weekly.present) ? 100 - s->last.weekly.used : -1;
-  [_item setImage:PURIconImage(p, remaining, pur_is_stale(s, now_s()) ? YES : NO)];
+  [_item setImage:PURIconImage(remaining, pur_is_stale(s, now_s()) ? YES : NO)];
   if (!_smokeReported) {
     _smokeReported = YES;
     const char *smoke = getenv("PURSER_SMOKE");

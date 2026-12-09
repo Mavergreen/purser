@@ -26,6 +26,15 @@ Check for Updates…
 Quit
 ```
 
+The 5-hour line appears only when the provider reports a five-hour window. With no data yet, the
+info lines are replaced by the status line alone (for example `Checking…`).
+
+## Menu-bar icon
+
+CodexBar's one-bar meter in its "bars" style: a plain capsule whose fill shows how much of the
+weekly limit is left, the same for both providers, as the maintainer runs CodexBar. Drawn at 2×
+(36×36 px) as a template image; it dims when the numbers are stale.
+
 ## Claude login renewal
 
 Claude Code's access token lasts about eight hours. When Purser finds it expired (and the refresh
