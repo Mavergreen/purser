@@ -1,0 +1,175 @@
+name: release
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      local_release:
+        description: Publish after the package, Mavericks VM, and signing checks pass
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  version-check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      mode: ${{ steps.version.outputs.mode }}
+      publish: ${{ steps.version.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - id: version
+        env:
+          LOCAL_RELEASE: ${{ inputs.local_release }}
+        run: |
+          set -eu
+          mode="$(sh "$SHIPYARD_SCRIPTS/release-mode.sh")"
+          version="$(sh "$SHIPYARD_SCRIPTS/release-version.sh" --product purser --mode "$mode")"
+          publish=no
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" = refs/heads/main ] && [ "$LOCAL_RELEASE" = true ]; then
+            publish=yes
+          fi
+          sh "$SHIPYARD_SCRIPTS/check-release-version.sh" --product purser \
+            --version "$version" --sha "$GITHUB_SHA" --mode "$mode" --publishing "$publish"
+          printf 'version=%s\nmode=%s\npublish=%s\n' "$version" "$mode" "$publish" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: [version-check]
+    runs-on: ubuntu-latest
+    env:
+      PURSER_VERSION: ${{ needs.version-check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - name: Build and inspect the package
+        run: |
+          set -eu
+          build="$RUNNER_TEMP/purser-build"
+          pkg="$RUNNER_TEMP/dist/purser-$PURSER_VERSION.pkg"
+          sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh" --record
+          shipyard-cmake --preset x86_64 -B "$build" -DPURSER_VERSION="$PURSER_VERSION"
+          shipyard-cmake --build "$build"
+          sh "$SHIPYARD_SCRIPTS/run-repo-tests.sh" --strict-host
+          sh packaging/build-pkg.sh "$build" "$PURSER_VERSION" "$pkg"
+          sh tests/package/check.sh "$pkg" "$PURSER_VERSION"
+          sh "$SHIPYARD_SCRIPTS/assert-tree-clean.sh"
+      - name: Render release notes
+        run: |
+          sh "$SHIPYARD_SCRIPTS/release-notes.sh" --tag "$PURSER_VERSION" --version "$PURSER_VERSION" \
+            --product Purser --min-os 10.9.5 \
+            --standalone "$RUNNER_TEMP/dist/purser-$PURSER_VERSION-macos-x86_64.tar.gz" \
+            --out "$RUNNER_TEMP/dist/RELEASE_NOTES.md"
+      - name: Sign the package and render its appcast
+        if: needs.version-check.outputs.publish == 'yes'
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          dist="$RUNNER_TEMP/dist"
+          pkg="$dist/purser-$PURSER_VERSION.pkg"
+          sh "$SHIPYARD_SCRIPTS/sign_and_appcast.sh" --product purser --feed-dir "$dist" \
+            --channel-title "Purser for Mavericks" --version "$PURSER_VERSION" \
+            --pkg-url "https://github.com/$GITHUB_REPOSITORY/releases/download/$PURSER_VERSION/${pkg##*/}" \
+            --notes-file "$dist/RELEASE_NOTES.md" --pkg "$pkg" --min-os 10.9.5
+      - name: Generate test feeds
+        if: needs.version-check.outputs.publish != 'yes'
+        run: sh "$SHIPYARD_SCRIPTS/stand-in-feeds.sh" "$RUNNER_TEMP/dist" "$PURSER_VERSION"
+      - name: Verify artifact conformance
+        shell: bash
+        run: |
+          sh "$SHIPYARD_SCRIPTS/artifact-facts.sh" "$RUNNER_TEMP/dist" "$PURSER_VERSION" |
+            sh "$SHIPYARD_SCRIPTS/check-artifact-conformance.sh"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: purser-dist
+          path: ${{ runner.temp }}/dist/
+          if-no-files-found: error
+
+  on-target:
+    needs: [version-check, package]
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: purser-dist
+          path: dist
+      - uses: Mavergreen/shipyard/.github/actions/install@v1
+      - run: cp -R "$SHIPYARD_SCRIPTS" .shipyard-scripts
+      - uses: Mavergreen/mavericks-vm@v1
+        env:
+          PURSER_EXPECTED_VERSION: ${{ needs.version-check.outputs.version }}
+        with:
+          image-key: ${{ secrets.MAVERICKS_VM_KEY }}
+          envs: PURSER_EXPECTED_VERSION
+          aqua-session: true
+          copyback: false
+          run: |
+            set -eu
+            sudo installer -pkg "dist/purser-$PURSER_EXPECTED_VERSION.pkg" -target /
+            /usr/local/bin/guest-macosx-aqua /bin/sh tests/smoke-mavericks.sh
+            /usr/local/bin/guest-macosx-aqua /usr/bin/env SHIPYARD_SCRIPTS="$PWD/.shipyard-scripts" \
+              /bin/sh .shipyard-scripts/run-repo-tests.sh
+
+  required:
+    name: required (release)
+    if: always()
+    needs: [version-check, package, on-target]
+    runs-on: ubuntu-latest
+    env:
+      RESULT: ${{ toJSON(needs) }}
+      FORK_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+    steps:
+      - run: |
+          test "$(jq -r '."version-check".result' <<< "$RESULT")" = success
+          test "$(jq -r '.package.result' <<< "$RESULT")" = success
+          result="$(jq -r '."on-target".result' <<< "$RESULT")"
+          test "$result" = success || { test "$FORK_PR" = true && test "$result" = skipped; }
+
+  scan:
+    if: needs.version-check.outputs.publish == 'yes'
+    needs: [version-check, package]
+    permissions:
+      actions: read
+      contents: read
+    uses: Mavergreen/shipyard/.github/workflows/scan-for-key.yml@v1
+    with:
+      artifact: purser-dist
+    secrets:
+      SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+
+  publish:
+    if: needs.version-check.outputs.publish == 'yes'
+    needs: [version-check, package, on-target, scan]
+    permissions:
+      contents: write
+    uses: Mavergreen/shipyard/.github/workflows/publish-release.yml@v1
+    with:
+      version: ${{ needs.version-check.outputs.version }}
+      release-mode: ${{ needs.version-check.outputs.mode }}
+      product: purser
+      artifact: purser-dist

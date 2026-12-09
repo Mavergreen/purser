@@ -38,7 +38,7 @@ if ! sh "$SHIPYARD_SCRIPTS/fetch_pinned_source.sh" "$(yy_field REPO)" "$(yy_fiel
   cat "$tmp/fetch.err" >&2
   exit 1
 fi
-# spec: yyjson is third-party code, built without -Werror as CMake builds it, so a bump cannot break this on an upstream warning
+# spec: Mavergreen/purser CMakeLists.txt purser_yyjson -- yyjson is third-party code, built without -Werror as that target builds it, so a bump cannot break this on an upstream warning
 if ! $cc -std=c99 -O1 -I"$yyjson/src" -c -o "$tmp/yyjson.o" "$yyjson/src/yyjson.c"; then
   echo "FAIL: yyjson does not compile with $cc" >&2
   exit 1

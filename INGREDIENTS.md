@@ -18,6 +18,10 @@ No upstream release notes: Purser is its own upstream and records changes in its
 
 - self-upstream-date
 
+## Trust
+
+- trust: none: TLS is the system's NSURLSession, which takes the keychain's verdict
+
 ## Conformance deviations
 
 - on-target:usage-fetch: the 10.9 guest has no Claude or Codex login, so fetching real usage is checked by hand on the maintainer's 10.9 box before a release.
