@@ -32,8 +32,8 @@ target_include_directories(purser_yyjson PUBLIC "${PURSER_YYJSON_SOURCE_DIR}/src
 set_target_properties(purser_yyjson PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(purser_yyjson PRIVATE -O2)
 
-add_library(purser_core STATIC
-  src/core/util.c)
+file(GLOB PURSER_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/core/*.c")
+add_library(purser_core STATIC ${PURSER_CORE_SOURCES})
 target_include_directories(purser_core PUBLIC src/core)
 set_target_properties(purser_core PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
 target_compile_options(purser_core PRIVATE -Wall -Wextra -Werror -Os)

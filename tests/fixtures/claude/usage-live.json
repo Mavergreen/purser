@@ -1,0 +1,157 @@
+{
+  "amber_cistern": null,
+  "amber_cistern_offer": null,
+  "amber_gauge": null,
+  "amber_ladder": null,
+  "brass_thimble": null,
+  "cedar_ember": null,
+  "cinder_cove": null,
+  "copper_kite": null,
+  "extra_usage": {
+    "credits_can_pay": "redacted",
+    "credits_ever_enabled": true,
+    "currency": "USD",
+    "daily": null,
+    "decimal_places": 0,
+    "disabled_reason": "redacted",
+    "is_enabled": false,
+    "monthly_limit": 0,
+    "spend_limit_reached": false,
+    "used_credits": 0.0,
+    "user_disabled": "redacted",
+    "utilization": 0.0,
+    "weekly": null
+  },
+  "five_hour": null,
+  "granite_teacup": null,
+  "harbor_lantern": null,
+  "iguana_necktie": null,
+  "indicator": null,
+  "juniper_tide": null,
+  "limits": [
+    {
+      "group": "weekly",
+      "is_active": true,
+      "kind": "weekly_all",
+      "percent": 0,
+      "percent_precise": 0.0,
+      "resets_at": "redacted",
+      "scope": null,
+      "severity": "redacted"
+    },
+    {
+      "group": "weekly",
+      "is_active": false,
+      "kind": "weekly_scoped",
+      "percent": 0,
+      "percent_precise": 0.0,
+      "resets_at": "redacted",
+      "scope": {
+        "model": {
+          "display_name": "redacted",
+          "id": null
+        },
+        "surface": null
+      },
+      "severity": "normal"
+    }
+  ],
+  "maple_sundial": null,
+  "member_dashboard_available": false,
+  "message_limit": null,
+  "nimbus_quill": null,
+  "omelette_promotional": null,
+  "pace": null,
+  "promo_credits": null,
+  "seven_day": {
+    "limit_dollars": null,
+    "locked_reason": null,
+    "remaining_dollars": null,
+    "resets_at": "2026-12-12T12:00:00.063967+00:00",
+    "used_dollars": null,
+    "utilization": 89.0,
+    "utilization_precise": 88.3
+  },
+  "seven_day_breakdown": {
+    "as_of": "redacted",
+    "rows": [
+      {
+        "display_name": "redacted",
+        "key": "redacted",
+        "percent": 0,
+        "percent_of_limit": 0
+      },
+      {
+        "display_name": "redacted",
+        "key": "redacted",
+        "percent": 0,
+        "percent_of_limit": 0
+      },
+      {
+        "display_name": "redacted",
+        "key": "redacted",
+        "percent": 0,
+        "percent_of_limit": 0
+      },
+      {
+        "display_name": "redacted",
+        "key": "redacted",
+        "percent": 0,
+        "percent_of_limit": 0
+      }
+    ],
+    "window_started_at": "redacted"
+  },
+  "seven_day_cowork": null,
+  "seven_day_oauth_apps": null,
+  "seven_day_omelette": null,
+  "seven_day_opus": null,
+  "seven_day_sonnet": null,
+  "spend": {
+    "auto_reload": null,
+    "balance": null,
+    "can_purchase_credits": false,
+    "can_toggle": false,
+    "cap": {
+      "credits": {
+        "amount_minor": 0,
+        "exponent": 0
+      },
+      "money": null
+    },
+    "disabled_reason": "redacted",
+    "disclaimer": "redacted",
+    "enabled": false,
+    "limit": {
+      "amount_minor": 0,
+      "currency": "USD",
+      "exponent": 0
+    },
+    "percent": 0,
+    "severity": "normal",
+    "spent": {
+      "credits": {
+        "amount_minor": 0,
+        "exponent": 0
+      },
+      "money": null
+    },
+    "used": {
+      "amount_minor": 0,
+      "currency": "USD",
+      "exponent": 0
+    }
+  },
+  "starry_waterfall": null,
+  "tangelo": null,
+  "usage_credits_settings_path": null,
+  "usage_scopes": null,
+  "wattle_ember": null,
+  "weekly_scoped_shares": [
+    {
+      "allowance_percent_of_weekly": 0,
+      "limit_index": 0,
+      "used_percent_of_weekly": 0
+    }
+  ]
+}
