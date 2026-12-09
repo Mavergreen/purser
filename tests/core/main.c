@@ -21,6 +21,8 @@ void run_util_tests(void);
 void run_parse_tests(void);
 void run_creds_tests(void);
 void run_request_tests(void);
+void run_state_tests(void);
+void run_menu_tests(void);
 
 int main(int argc, char **argv) {
   if (argc == 3 && strcmp(argv[1], "--fixtures") == 0) check_fixtures_dir = argv[2];
@@ -28,6 +30,8 @@ int main(int argc, char **argv) {
   run_parse_tests();
   run_creds_tests();
   run_request_tests();
+  run_state_tests();
+  run_menu_tests();
   if (check_failures) {
     printf("core tests: %d failures\n", check_failures);
     return 1;
