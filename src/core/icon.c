@@ -48,11 +48,11 @@ static void layer(double *buf, int kind, const rrect *outer, const rrect *inner,
 void pur_icon_alpha(double remaining, int stale, uint8_t out[36 * 36]) {
   double buf[W * W];
   int no_data = remaining < 0, i;
-  double track_a = (stale || no_data) ? 0.18 : 0.28;
-  double stroke_a = (stale || no_data) ? 0.28 : 0.44;
-  double fill_a = (stale || no_data) ? 0.55 : 1.0;
-  rrect track = {3, 14, 30, 16, 8};
-  rrect inner = {5, 16, 26, 12, 6};
+  double track_a = (stale || no_data) ? 0.12 : 0.20;
+  double stroke_a = (stale || no_data) ? 0.45 : 0.85;
+  double fill_a = (stale || no_data) ? 0.5 : 1.0;
+  rrect track = {3, 10, 30, 16, 8};
+  rrect inner = {5, 12, 26, 12, 6};
   memset(buf, 0, sizeof buf);
   layer(buf, TRACK, &track, NULL, 0, track_a);
   layer(buf, STROKE, &track, &inner, 0, stroke_a);

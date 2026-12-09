@@ -41,9 +41,9 @@ static void icon_tests(void) {
   CHECK([rep isKindOfClass:[NSBitmapImageRep class]]);
   CHECK_INT([rep pixelsWide], 36);
   CHECK_INT([rep pixelsHigh], 36);
-  CHECK_NEAR([[rep colorAtX:7 y:35 - 22] alphaComponent], 1.0, 0.03);
-  CHECK_NEAR([[rep colorAtX:28 y:35 - 18] alphaComponent], 0.28, 0.03);
-  CHECK_NEAR([[rep colorAtX:3 y:35 - 14] alphaComponent], 0.0, 0.03);
+  CHECK_NEAR([[rep colorAtX:7 y:35 - 18] alphaComponent], 1.0, 0.03);
+  CHECK_NEAR([[rep colorAtX:28 y:35 - 14] alphaComponent], 0.20, 0.03);
+  CHECK_NEAR([[rep colorAtX:3 y:35 - 10] alphaComponent], 0.0, 0.03);
 }
 
 static void defaults_tests(void) {
