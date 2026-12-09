@@ -113,6 +113,11 @@ int pur_find_claude(const char *path_env, int (*is_exec)(const char *path), char
 int pur_run_with_timeout(char *const argv[], const char *cwd, const char *stdin_line, double resend_every_s,
                          int timeout_s);
 void pur_renew_argv(const char *claude, const char *argv[5]);
+
+/* What to do after the CLI ran, given the status of re-reading the credentials and their expiry before and
+   after. A failed re-read stops with its own status and never retries on the expiry it could not read. */
+typedef enum { PUR_RENEW_RETRY, PUR_RENEW_FAILED, PUR_RENEW_STOP } pur_renew_next;
+pur_renew_next pur_after_renewal(pur_status reread, int64_t before, int64_t after, pur_status *status);
 extern const char *const PUR_RENEW_STDIN_LINE;
 
 #endif

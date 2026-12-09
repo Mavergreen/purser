@@ -18,6 +18,23 @@ for f in "$repo"/src/mac/*.h "$repo"/src/mac/*.m; do
 done
 rm -f "${TMPDIR:-/tmp}/purser-source-test.$$"
 
+# spec: Mavergreen/purser .superpowers/specs/2026-12-09-purser-design.md "Anti-goals" -- stale data must look
+#       stale, so a fetch can never hang and every timer tick and wake redraws, fetch or no fetch
+controller="$repo/src/mac/PURStatusController.m"
+method_body() {
+  awk -v m="$1" 'index($0, m) == 1 { on = 1 } on { print } on && /^}/ { exit }' "$controller"
+}
+for m in '- (void)timerFired:' '- (void)didWake:'; do
+  method_body "$m" | grep -q 'redraw' ||
+    { echo "FAIL: PURStatusController.m: $m does not redraw, so the icon cannot turn stale without a fetch" >&2; fail=1; }
+done
+if grep -n 'DISPATCH_TIME_FOREVER' "$controller" >/dev/null; then
+  echo "FAIL: PURStatusController.m: waits forever on a fetch" >&2
+  fail=1
+fi
+grep -q 'setTimeoutIntervalForResource:' "$controller" ||
+  { echo "FAIL: PURStatusController.m: the session has no resource timeout (the default is 7 days)" >&2; fail=1; }
+
 plist="$repo/Info.plist.in"
 value_after() {
   awk -v k="<key>$1</key>" 'found { print; exit } index($0, k) { found = 1 }' "$plist" |

@@ -120,3 +120,13 @@ int pur_run_with_timeout(char *const argv[], const char *cwd, const char *stdin_
   if (WIFEXITED(status)) return WEXITSTATUS(status);
   return -1;
 }
+
+pur_renew_next pur_after_renewal(pur_status reread, int64_t before, int64_t after, pur_status *status) {
+  if (reread != PUR_OK && reread != PUR_NEEDS_REFRESH) {
+    *status = reread;
+    return PUR_RENEW_STOP;
+  }
+  if (after > before) return PUR_RENEW_RETRY;
+  *status = PUR_NEEDS_REFRESH;
+  return PUR_RENEW_FAILED;
+}

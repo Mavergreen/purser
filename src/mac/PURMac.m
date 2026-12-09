@@ -60,9 +60,24 @@ NSImage *PURIconImage(double remaining, BOOL stale) {
 
 static const char kClaudeService[] = "Claude Code-credentials";
 
-BOOL PURClaudeKeychainItemExists(void) {
-  return SecKeychainFindGenericPassword(NULL, (UInt32)strlen(kClaudeService), kClaudeService, 0, NULL, NULL, NULL,
-                                        NULL) == errSecSuccess;
+PURKeychainItemState PURClaudeKeychainItemState(SecKeychainRef keychain) {
+  SecKeychainRef kc = keychain;
+  SecKeychainStatus status = 0;
+  Boolean wasAllowed = true;
+  OSStatus st;
+  BOOL locked;
+  if (!kc && SecKeychainCopyDefault(&kc) != errSecSuccess) kc = NULL;
+  locked = kc && SecKeychainGetStatus(kc, &status) == errSecSuccess && !(status & kSecUnlockStateStatus);
+  if (kc && kc != keychain) CFRelease(kc);
+  if (locked) return PURKeychainLocked;
+  SecKeychainGetUserInteractionAllowed(&wasAllowed);
+  SecKeychainSetUserInteractionAllowed(false);
+  st = SecKeychainFindGenericPassword(keychain, (UInt32)strlen(kClaudeService), kClaudeService, 0, NULL, NULL, NULL,
+                                      NULL);
+  SecKeychainSetUserInteractionAllowed(wasAllowed);
+  if (st == errSecSuccess) return PURKeychainPresent;
+  if (st == errSecInteractionNotAllowed || st == errSecAuthFailed) return PURKeychainLocked;
+  return PURKeychainAbsent;
 }
 
 NSData *PURReadClaudeKeychainItem(void) {

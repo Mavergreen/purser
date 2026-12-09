@@ -1,5 +1,7 @@
 #import <Cocoa/Cocoa.h>
 #include <stdlib.h>
+#include <unistd.h>
+#import <Security/Security.h>
 
 #include "check.h"
 #import "PURMac.h"
@@ -59,11 +61,29 @@ static void defaults_tests(void) {
   [d removePersistentDomainForName:suite];
 }
 
+/* A locked keychain is reported as locked without a search, so a background check never asks to unlock it. */
+static void keychain_tests(void) {
+  static const char svc[] = "Claude Code-credentials", pw[] = "purser-test";
+  NSString *path = [NSTemporaryDirectory()
+      stringByAppendingPathComponent:[NSString stringWithFormat:@"purser-test-%d.keychain", (int)getpid()]];
+  SecKeychainRef kc = NULL;
+  CHECK(SecKeychainCreate([path fileSystemRepresentation], (UInt32)strlen(pw), pw, NO, NULL, &kc) == errSecSuccess);
+  if (!kc) return;
+  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainAbsent);
+  CHECK(SecKeychainAddGenericPassword(kc, (UInt32)strlen(svc), svc, 4, "test", 6, "secret", NULL) == errSecSuccess);
+  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainPresent);
+  CHECK(SecKeychainLock(kc) == errSecSuccess);
+  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainLocked);
+  SecKeychainDelete(kc);
+  CFRelease(kc);
+}
+
 int main(void) {
   @autoreleasepool {
     reset_text_tests();
     icon_tests();
     defaults_tests();
+    keychain_tests();
   }
   if (check_failures) {
     printf("mac tests: %d failures\n", check_failures);

@@ -35,6 +35,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
     _queue = dispatch_queue_create("dev.mavergreen.purser.fetch", DISPATCH_QUEUE_SERIAL);
     NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
     [config setTimeoutIntervalForRequest:30];
+    [config setTimeoutIntervalForResource:45];
     [config setRequestCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
     _session = [NSURLSession sessionWithConfiguration:config];
   }
@@ -63,10 +64,12 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
 }
 
 - (void)timerFired:(NSTimer *)timer {
+  [self redraw];
   [self fetch:[self selected] allowKeychain:NO];
 }
 
 - (void)didWake:(NSNotification *)note {
+  [self redraw];
   [self fetch:[self selected] allowKeychain:NO];
 }
 
@@ -186,6 +189,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   char *buf = NULL;
   size_t len = 0;
   pur_status st;
+  memset(c, 0, sizeof *c);
   if (p == PUR_CODEX) {
     if (pur_codex_auth_path([env[@"CODEX_HOME"] fileSystemRepresentation], home, path, sizeof path) != 0)
       return PUR_UNEXPECTED;
@@ -201,7 +205,8 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
     free(buf);
     return st;
   }
-  if (!PURClaudeKeychainItemExists()) return pur_read_claude_credentials(NULL, 0, now_s(), c);
+  PURKeychainItemState item = PURClaudeKeychainItemState(NULL);
+  if (item == PURKeychainAbsent) return pur_read_claude_credentials(NULL, 0, now_s(), c);
   if (!allowKeychain) return PUR_KEYCHAIN;
   NSData *data = PURReadClaudeKeychainItem();
   if (!data) return PUR_KEYCHAIN;
@@ -225,10 +230,9 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   PURFetchResult result;
   pur_credentials creds;
   BOOL renewed = NO;
-  int attempt;
   memset(&result, 0, sizeof result);
-  for (attempt = 0; attempt < 2; attempt++) {
-    result.status = [self readCredentials:p allowKeychain:allowKeychain into:&creds];
+  result.status = [self readCredentials:p allowKeychain:allowKeychain into:&creds];
+  for (;;) {
     if (result.status == PUR_OK) result.status = [self request:p credentials:&creds usage:&result.usage];
     if (p != PUR_CLAUDE || result.status != PUR_NEEDS_REFRESH || renewed || !renewAllowed) break;
     renewed = YES;
@@ -237,15 +241,11 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
       result.status = PUR_NO_CLAUDE;
       break;
     }
-    pur_credentials after;
-    if ([self readCredentials:p allowKeychain:allowKeychain into:&after] == PUR_SIGN_IN_AGAIN) {
-      result.status = PUR_SIGN_IN_AGAIN;
-      break;
-    }
-    if (after.expires_at <= before) {
-      result.renewFailed = YES;
-      break;
-    }
+    pur_status reread = [self readCredentials:p allowKeychain:allowKeychain into:&creds];
+    pur_renew_next next = pur_after_renewal(reread, before, creds.expires_at, &result.status);
+    if (next == PUR_RENEW_FAILED) result.renewFailed = YES;
+    if (next != PUR_RENEW_RETRY) break;
+    result.status = reread;
   }
   memset(&creds, 0, sizeof creds);
   return result;
@@ -267,7 +267,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   for (i = 0; i < req.nheaders; i++)
     [r setValue:[NSString stringWithUTF8String:req.value[i]] forHTTPHeaderField:[NSString stringWithUTF8String:req.name[i]]];
   memset(&req, 0, sizeof req);
-  [[_session dataTaskWithRequest:r
+  NSURLSessionDataTask *task = [_session dataTaskWithRequest:r
                completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
                  if (error || ![response isKindOfClass:[NSHTTPURLResponse class]]) {
                    failed = YES;
@@ -276,8 +276,12 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
                    body = data;
                  }
                  dispatch_semaphore_signal(done);
-               }] resume];
-  dispatch_semaphore_wait(done, DISPATCH_TIME_FOREVER);
+               }];
+  [task resume];
+  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) {
+    [task cancel];
+    return pur_classify_response(p, 1, 0, NULL, 0);
+  }
   st = pur_classify_response(p, failed ? 1 : 0, (int)status, [body bytes], [body length]);
   if (st != PUR_OK) return st;
   return p == PUR_CODEX ? pur_parse_codex_usage([body bytes], [body length], usage)

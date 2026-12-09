@@ -92,7 +92,27 @@ static void run_tests(void) {
   rmdir(tmpdir);
 }
 
+static void after_renewal_tests(void) {
+  pur_status st = PUR_CHECKING;
+  CHECK_INT(pur_after_renewal(PUR_OK, 1000, 5000, &st), PUR_RENEW_RETRY);
+  st = PUR_CHECKING;
+  CHECK_INT(pur_after_renewal(PUR_OK, 1000, 1000, &st), PUR_RENEW_FAILED);
+  CHECK_INT(st, PUR_NEEDS_REFRESH);
+  CHECK_INT(pur_after_renewal(PUR_NEEDS_REFRESH, 1000, 1000, &st), PUR_RENEW_FAILED);
+  CHECK_INT(st, PUR_NEEDS_REFRESH);
+  CHECK_INT(pur_after_renewal(PUR_SIGN_IN_AGAIN, 1000, 0, &st), PUR_RENEW_STOP);
+  CHECK_INT(st, PUR_SIGN_IN_AGAIN);
+  /* The re-read failed: whatever its expiry holds must not decide a retry. */
+  CHECK_INT(pur_after_renewal(PUR_KEYCHAIN, 1000, 999999, &st), PUR_RENEW_STOP);
+  CHECK_INT(st, PUR_KEYCHAIN);
+  CHECK_INT(pur_after_renewal(PUR_UNEXPECTED, 1000, 999999, &st), PUR_RENEW_STOP);
+  CHECK_INT(st, PUR_UNEXPECTED);
+  CHECK_INT(pur_after_renewal(PUR_NOT_SIGNED_IN, 1000, 999999, &st), PUR_RENEW_STOP);
+  CHECK_INT(st, PUR_NOT_SIGNED_IN);
+}
+
 void run_renew_tests(void) {
+  after_renewal_tests();
   find_tests();
   run_tests();
 }
