@@ -6,8 +6,8 @@ Inspired by [CodexBar](https://github.com/steipete/CodexBar).
 
 ## How to use
 
-Install Mavergreen products that ship Purser providers under
-`/usr/local/mavergreen/<product>/share/purser/providers/` (or `/usr/local/mavergreen/share/purser/providers/`),
+Install Mavergreen products (standalone or pkg) that ship Purser providers under
+`~/.local/share/<product>/share/purser/providers/` or `/usr/local/mavergreen/<product>/share/purser/providers/`,
 or drop your own executable providers into `~/Library/Application Support/Purser/providers/`.
 
 See [DESIGN.md](DESIGN.md) for the Provider Protocol v1 JSON contract.

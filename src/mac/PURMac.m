@@ -98,6 +98,7 @@ NSArray *PURProviderDirectories(NSString *home, NSString *envOverride) {
   }
   return @[
     [home stringByAppendingPathComponent:@"Library/Application Support/Purser/providers"],
+    [home stringByAppendingPathComponent:@".local/share/*/share/purser/providers"],
     @"/usr/local/mavergreen/share/purser/providers",
     @"/usr/local/mavergreen/*/share/purser/providers"
   ];

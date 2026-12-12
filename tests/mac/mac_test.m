@@ -74,10 +74,11 @@ static void defaults_tests(void) {
 
 static void dirs_tests(void) {
   NSArray *def = PURProviderDirectories(@"/Users/test", nil);
-  CHECK_INT([def count], 3);
+  CHECK_INT([def count], 4);
   CHECK_STR([[def objectAtIndex:0] UTF8String], "/Users/test/Library/Application Support/Purser/providers");
-  CHECK_STR([[def objectAtIndex:1] UTF8String], "/usr/local/mavergreen/share/purser/providers");
-  CHECK_STR([[def objectAtIndex:2] UTF8String], "/usr/local/mavergreen/*/share/purser/providers");
+  CHECK_STR([[def objectAtIndex:1] UTF8String], "/Users/test/.local/share/*/share/purser/providers");
+  CHECK_STR([[def objectAtIndex:2] UTF8String], "/usr/local/mavergreen/share/purser/providers");
+  CHECK_STR([[def objectAtIndex:3] UTF8String], "/usr/local/mavergreen/*/share/purser/providers");
 
   NSArray *ovr = PURProviderDirectories(@"/Users/test", @"/tmp/a::/tmp/b");
   CHECK_INT([ovr count], 2);

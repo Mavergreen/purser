@@ -52,8 +52,9 @@ Purser contains no service-specific credential, network, or parsing logic. Each 
 ships an executable (or symlink to one) in a drop-in directory:
 
 1. `~/Library/Application Support/Purser/providers/` (user drop-ins; takes precedence on duplicate IDs)
-2. `/usr/local/mavergreen/share/purser/providers/` (shared drop-ins)
-3. `/usr/local/mavergreen/*/share/purser/providers/` (Mavergreen packages, inside each product's own prefix so Purser updates never touch them and `mavergreen uninstall` cleans them up automatically)
+2. `~/.local/share/*/share/purser/providers/` (standalone Mavergreen product installs in the user's home directory)
+3. `/usr/local/mavergreen/share/purser/providers/` (shared drop-ins)
+4. `/usr/local/mavergreen/*/share/purser/providers/` (Mavergreen packages, inside each product's own prefix so Purser updates never touch them and `mavergreen uninstall` cleans them up automatically)
 
 Set `PURSER_PROVIDERS_DIR` (colon-separated) to override the search path.
 
