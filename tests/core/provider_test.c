@@ -21,7 +21,7 @@ static void write_script(const char *path, const char *body, int exec) {
 void run_provider_tests(void) {
   char tmpl[] = "/tmp/purser-prov-test-XXXXXX";
   char *root = mkdtemp(tmpl);
-  char dir1[512], dir2[512], sub[512], p[512], target[512];
+  char dir1[256], dir2[256], sub[512], p[1024], target[512];
   const char *dirs[2];
   pur_discovered list[8];
   pur_provider_result r;
@@ -114,7 +114,7 @@ void run_provider_tests(void) {
 
   /* Glob product-prefix discovery (/mg/STAR/share/purser/providers) */
   {
-    char mg[512], gp[512], globpat[512];
+    char mg[256], gp[512], globpat[512];
     const char *gdirs[2];
     snprintf(mg, sizeof mg, "%s/mg", root);
     CHECK(mkdir(mg, 0755) == 0);
@@ -155,5 +155,5 @@ void run_provider_tests(void) {
 
   /* Cleanup temp files */
   snprintf(p, sizeof p, "rm -rf '%s'", root);
-  (void)system(p);
+  CHECK(system(p) == 0);
 }

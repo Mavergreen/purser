@@ -51,15 +51,16 @@ static void scan_one_dir(const char *dir, pur_discovered *out, int *count, int m
     char full[1024];
     struct stat st;
     int w;
+    size_t idlen = strlen(ent->d_name);
     if (ent->d_name[0] == '.') continue;
-    if (strlen(ent->d_name) >= sizeof out[0].id) continue;
+    if (idlen >= sizeof out[0].id) continue;
     if (already_seen(out, *count, ent->d_name)) continue;
     w = snprintf(full, sizeof full, "%s/%s", dir, ent->d_name);
     if (w <= 0 || (size_t)w >= sizeof full) continue;
     if (stat(full, &st) != 0 || !S_ISREG(st.st_mode)) continue;
     if (access(full, X_OK) != 0) continue;
-    snprintf(out[*count].id, sizeof out[*count].id, "%s", ent->d_name);
-    snprintf(out[*count].path, sizeof out[*count].path, "%s", full);
+    memcpy(out[*count].id, ent->d_name, idlen + 1);
+    memcpy(out[*count].path, full, (size_t)w + 1);
     (*count)++;
   }
   closedir(dp);
