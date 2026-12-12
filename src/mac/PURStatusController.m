@@ -1,28 +1,44 @@
 #import "PURStatusController.h"
 
 #include <stdlib.h>
-#include <unistd.h>
 
 #import "PURMac.h"
 
-typedef struct {
-  pur_status status;
-  pur_usage usage;
-  BOOL renewFailed;
-} PURFetchResult;
-
-static int is_executable(const char *path) { return access(path, X_OK) == 0; }
+#define PUR_PROVIDER_TIMEOUT_S 30
 
 static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince1970]; }
+
+@interface PURProviderSlot : NSObject {
+ @public
+  pur_state _state;
+}
+@property(nonatomic, copy) NSString *providerID;
+@property(nonatomic, copy) NSString *path;
+@property(nonatomic, copy) NSString *displayName;
+@end
+
+@implementation PURProviderSlot
+- (instancetype)initWithID:(NSString *)providerID path:(NSString *)path {
+  self = [super init];
+  if (self) {
+    char fallback[64];
+    _providerID = [providerID copy];
+    _path = [path copy];
+    pur_title_case_id([providerID UTF8String], fallback, sizeof fallback);
+    _displayName = [NSString stringWithUTF8String:fallback];
+    pur_state_init(&_state);
+  }
+  return self;
+}
+@end
 
 @implementation PURStatusController {
   NSUserDefaults *_defaults;
   NSStatusItem *_item;
   NSMenu *_menu;
   NSTimer *_timer;
-  NSURLSession *_session;
   dispatch_queue_t _queue;
-  pur_state _states[2];
+  NSMutableArray *_providers;
   BOOL _smokeReported;
 }
 
@@ -30,14 +46,8 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   self = [super init];
   if (self) {
     _defaults = defaults;
-    pur_state_init(&_states[PUR_CLAUDE]);
-    pur_state_init(&_states[PUR_CODEX]);
-    _queue = dispatch_queue_create("dev.mavergreen.purser.fetch", DISPATCH_QUEUE_SERIAL);
-    NSURLSessionConfiguration *config = [NSURLSessionConfiguration ephemeralSessionConfiguration];
-    [config setTimeoutIntervalForRequest:30];
-    [config setTimeoutIntervalForResource:45];
-    [config setRequestCachePolicy:NSURLRequestReloadIgnoringLocalCacheData];
-    _session = [NSURLSession sessionWithConfiguration:config];
+    _providers = [NSMutableArray array];
+    _queue = dispatch_queue_create("dev.mavergreen.purser.fetch", DISPATCH_QUEUE_CONCURRENT);
   }
   return self;
 }
@@ -49,6 +59,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
   _item = [[NSStatusBar systemStatusBar] statusItemWithLength:NSVariableStatusItemLength];
   [_item setHighlightMode:YES];
   [_item setMenu:_menu];
+  [self discoverProviders];
   [self redraw];
   _timer = [NSTimer timerWithTimeInterval:300 target:self selector:@selector(timerFired:) userInfo:nil repeats:YES];
   [[NSRunLoop mainRunLoop] addTimer:_timer forMode:NSRunLoopCommonModes];
@@ -56,30 +67,95 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
                                                          selector:@selector(didWake:)
                                                              name:NSWorkspaceDidWakeNotification
                                                            object:nil];
-  [self fetch:PURSelectedProvider(_defaults) allowKeychain:NO];
+  [self fetchAllEnabledInteractive:NO];
 }
 
-- (pur_provider)selected {
-  return PURSelectedProvider(_defaults);
+- (void)discoverProviders {
+  NSDictionary *env = [[NSProcessInfo processInfo] environment];
+  NSArray *dirs = PURProviderDirectories(NSHomeDirectory(), env[@"PURSER_PROVIDERS_DIR"]);
+  const char *cdirs[16];
+  int ndirs = 0;
+  pur_discovered found[PUR_MAX_PROVIDERS];
+  int nfound, i;
+  NSMutableDictionary *byID = [NSMutableDictionary dictionary];
+  NSMutableArray *updated = [NSMutableArray array];
+
+  for (NSString *dir in dirs) {
+    if (ndirs >= 16) break;
+    cdirs[ndirs++] = [dir fileSystemRepresentation];
+  }
+  for (PURProviderSlot *slot in _providers) {
+    byID[slot.providerID] = slot;
+  }
+
+  nfound = pur_discover_providers(cdirs, ndirs, found, PUR_MAX_PROVIDERS);
+  for (i = 0; i < nfound; i++) {
+    NSString *pid = [NSString stringWithUTF8String:found[i].id];
+    NSString *path = [NSString stringWithUTF8String:found[i].path];
+    PURProviderSlot *slot = byID[pid];
+    if (slot) {
+      slot.path = path;
+      [updated addObject:slot];
+    } else {
+      [updated addObject:[[PURProviderSlot alloc] initWithID:pid path:path]];
+    }
+  }
+  _providers = updated;
+}
+
+- (PURProviderSlot *)slotForID:(NSString *)providerID {
+  for (PURProviderSlot *slot in _providers) {
+    if ([slot.providerID isEqualToString:providerID]) return slot;
+  }
+  return nil;
+}
+
+- (BOOL)isSlotEnabled:(PURProviderSlot *)slot {
+  return !PURProviderDisabled(_defaults, slot.providerID);
 }
 
 - (void)timerFired:(NSTimer *)timer {
+  [self discoverProviders];
   [self redraw];
-  [self fetch:[self selected] allowKeychain:NO];
+  [self fetchAllEnabledInteractive:NO];
 }
 
 - (void)didWake:(NSNotification *)note {
+  [self discoverProviders];
   [self redraw];
-  [self fetch:[self selected] allowKeychain:NO];
+  [self fetchAllEnabledInteractive:NO];
 }
 
 #pragma mark Drawing
 
 - (void)redraw {
-  pur_provider p = [self selected];
-  pur_state *s = &_states[p];
-  double remaining = (s->has_last && s->last.weekly.present) ? 100 - s->last.weekly.used : -1;
-  [_item setImage:PURIconImage(remaining, pur_is_stale(s, now_s()) ? YES : NO)];
+  int64_t now = now_s();
+  pur_bar bars[PUR_MAX_BARS];
+  pur_menu_provider mp[PUR_MAX_PROVIDERS];
+  int nbars = 0, nmp = 0;
+  char tip[512];
+
+  for (PURProviderSlot *slot in _providers) {
+    BOOL enabled = [self isSlotEnabled:slot];
+    if (nmp < PUR_MAX_PROVIDERS) {
+      mp[nmp].id = [slot.providerID UTF8String];
+      mp[nmp].display_name = [slot.displayName UTF8String];
+      mp[nmp].enabled = enabled ? 1 : 0;
+      mp[nmp].state = &slot->_state;
+      mp[nmp].reset_texts = NULL;
+      nmp++;
+    }
+    if (enabled && nbars < PUR_MAX_BARS) {
+      bars[nbars].remaining = pur_state_remaining(&slot->_state);
+      bars[nbars].stale = pur_is_stale(&slot->_state, now);
+      nbars++;
+    }
+  }
+
+  [_item setImage:PURBarsIconImage(bars, nbars)];
+  if (pur_tooltip_text(mp, nmp, now, tip, sizeof tip)) {
+    [_item setToolTip:[NSString stringWithUTF8String:tip]];
+  }
   if (!_smokeReported) {
     _smokeReported = YES;
     const char *smoke = getenv("PURSER_SMOKE");
@@ -89,22 +165,58 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
 }
 
 - (NSString *)resetTextFor:(const pur_window *)w now:(int64_t)now {
-  if (!w->present) return nil;
+  if (!w->resets_at) return nil;
   return PURResetText(w->resets_at, pur_reset_form_for(w->resets_at, now), [NSTimeZone localTimeZone],
                       [NSLocale currentLocale]);
 }
 
+- (NSMenu *)buildServicesSubmenu {
+  NSMenu *sub = [[NSMenu alloc] initWithTitle:@"Services"];
+  [sub setAutoenablesItems:NO];
+  for (PURProviderSlot *slot in _providers) {
+    NSMenuItem *item = [[NSMenuItem alloc] initWithTitle:slot.displayName
+                                                  action:@selector(toggleService:)
+                                           keyEquivalent:@""];
+    [item setTarget:self];
+    [item setRepresentedObject:slot.providerID];
+    [item setState:[self isSlotEnabled:slot] ? NSOnState : NSOffState];
+    [sub addItem:item];
+  }
+  return sub;
+}
+
 - (void)rebuildMenu {
-  pur_provider p = [self selected];
-  pur_state *s = &_states[p];
   int64_t now = now_s();
-  pur_row rows[16];
-  NSString *weekly = [self resetTextFor:&s->last.weekly now:now];
-  NSString *fiveHour = [self resetTextFor:&s->last.five_hour now:now];
-  int n = pur_menu_rows(p, s, now, [weekly UTF8String], [fiveHour UTF8String], rows, 16);
-  int i;
+  pur_menu_provider mp[PUR_MAX_PROVIDERS];
+  const char *resetPtrs[PUR_MAX_PROVIDERS][PUR_MAX_WINDOWS];
+  NSMutableArray *retainedStrings = [NSMutableArray array];
+  pur_row rows[192];
+  int nmp = 0, nrows, i;
+
+  for (PURProviderSlot *slot in _providers) {
+    int w;
+    if (nmp >= PUR_MAX_PROVIDERS) break;
+    mp[nmp].id = [slot.providerID UTF8String];
+    mp[nmp].display_name = [slot.displayName UTF8String];
+    mp[nmp].enabled = [self isSlotEnabled:slot] ? 1 : 0;
+    mp[nmp].state = &slot->_state;
+    for (w = 0; w < PUR_MAX_WINDOWS; w++) {
+      resetPtrs[nmp][w] = NULL;
+      if (slot->_state.has_last && w < slot->_state.last.nwindows) {
+        NSString *rt = [self resetTextFor:&slot->_state.last.windows[w] now:now];
+        if (rt) {
+          [retainedStrings addObject:rt];
+          resetPtrs[nmp][w] = [rt UTF8String];
+        }
+      }
+    }
+    mp[nmp].reset_texts = resetPtrs[nmp];
+    nmp++;
+  }
+
+  nrows = pur_menu_rows(mp, nmp, now, rows, (int)(sizeof rows / sizeof rows[0]));
   [_menu removeAllItems];
-  for (i = 0; i < n; i++) {
+  for (i = 0; i < nrows; i++) {
     pur_row *r = &rows[i];
     NSMenuItem *item;
     if (r->kind == PUR_ROW_SEPARATOR) {
@@ -113,12 +225,19 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
     }
     item = [[NSMenuItem alloc] initWithTitle:[NSString stringWithUTF8String:r->title] action:NULL keyEquivalent:@""];
     [item setEnabled:r->enabled ? YES : NO];
+    if (r->indented) [item setIndentationLevel:1];
     switch (r->kind) {
-    case PUR_ROW_PROVIDER:
-      [item setAction:@selector(chooseProvider:)];
-      [item setTarget:self];
-      [item setTag:r->provider];
-      [item setState:r->checked ? NSOnState : NSOffState];
+    case PUR_ROW_SERVICE_HEADER:
+      if (r->provider_index >= 0 && r->provider_index < (int)[_providers count]) {
+        PURProviderSlot *slot = _providers[(NSUInteger)r->provider_index];
+        [item setAction:@selector(refreshService:)];
+        [item setTarget:self];
+        [item setRepresentedObject:slot.providerID];
+        [item setImage:PURCapsuleIconImage(r->remaining, r->stale ? YES : NO)];
+      }
+      break;
+    case PUR_ROW_SERVICES_MENU:
+      [item setSubmenu:[self buildServicesSubmenu]];
       break;
     case PUR_ROW_CHECK_FOR_UPDATES:
       [item setAction:@selector(checkForUpdates:)];
@@ -138,19 +257,36 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
 #pragma mark Menu
 
 - (void)menuNeedsUpdate:(NSMenu *)menu {
+  [self discoverProviders];
   [self rebuildMenu];
 }
 
 - (void)menuWillOpen:(NSMenu *)menu {
-  pur_provider p = [self selected];
-  if (pur_should_fetch_on_menu_open(&_states[p], now_s())) [self fetch:p allowKeychain:YES];
+  int64_t now = now_s();
+  [self discoverProviders];
+  [self redraw];
+  for (PURProviderSlot *slot in _providers) {
+    if ([self isSlotEnabled:slot] && pur_should_fetch_on_menu_open(&slot->_state, now)) {
+      [self fetchSlot:slot interactive:YES];
+    }
+  }
 }
 
-- (void)chooseProvider:(NSMenuItem *)sender {
-  pur_provider p = [sender tag] == PUR_CODEX ? PUR_CODEX : PUR_CLAUDE;
-  PURSetSelectedProvider(_defaults, p);
+- (void)refreshService:(NSMenuItem *)sender {
+  NSString *pid = [sender representedObject];
+  PURProviderSlot *slot = [self slotForID:pid];
+  if (slot) [self fetchSlot:slot interactive:YES];
+}
+
+- (void)toggleService:(NSMenuItem *)sender {
+  NSString *pid = [sender representedObject];
+  BOOL nowDisabled = !PURProviderDisabled(_defaults, pid);
+  PURSetProviderDisabled(_defaults, pid, nowDisabled);
   [self redraw];
-  [self fetch:p allowKeychain:YES];
+  if (!nowDisabled) {
+    PURProviderSlot *slot = [self slotForID:pid];
+    if (slot) [self fetchSlot:slot interactive:YES];
+  }
 }
 
 - (void)checkForUpdates:(NSMenuItem *)sender {
@@ -166,126 +302,28 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
 
 #pragma mark Fetching
 
-- (void)fetch:(pur_provider)p allowKeychain:(BOOL)allowKeychain {
-  pur_state *s = &_states[p];
-  int64_t now = now_s();
-  if (!pur_begin_fetch(s, now)) return;
-  BOOL renewAllowed = pur_renewal_allowed(s, now) ? YES : NO;
+- (void)fetchAllEnabledInteractive:(BOOL)interactive {
+  for (PURProviderSlot *slot in _providers) {
+    if ([self isSlotEnabled:slot]) [self fetchSlot:slot interactive:interactive];
+  }
+}
+
+- (void)fetchSlot:(PURProviderSlot *)slot interactive:(BOOL)interactive {
+  if (!pur_begin_fetch(&slot->_state, now_s())) return;
+  NSString *providerID = [slot.providerID copy];
+  NSString *path = [slot.path copy];
   dispatch_async(_queue, ^{
-    PURFetchResult result = [self runFetch:p allowKeychain:allowKeychain renewAllowed:renewAllowed];
+    pur_provider_result result;
+    pur_run_provider([path fileSystemRepresentation], interactive ? 1 : 0, PURSER_VERSION, PUR_PROVIDER_TIMEOUT_S,
+                     &result);
     dispatch_async(dispatch_get_main_queue(), ^{
-      pur_state *st = &self->_states[p];
-      if (result.renewFailed) st->last_renew_failure = now_s();
-      pur_finish_fetch(st, result.status, result.status == PUR_OK ? &result.usage : NULL, now_s());
+      PURProviderSlot *current = [self slotForID:providerID];
+      if (!current) return;
+      if (result.name[0]) current.displayName = [NSString stringWithUTF8String:result.name];
+      pur_finish_fetch(&current->_state, &result, now_s());
       [self redraw];
     });
   });
-}
-
-- (pur_status)readCredentials:(pur_provider)p allowKeychain:(BOOL)allowKeychain into:(pur_credentials *)c {
-  NSDictionary *env = [[NSProcessInfo processInfo] environment];
-  const char *home = [NSHomeDirectory() fileSystemRepresentation];
-  char path[1024];
-  char *buf = NULL;
-  size_t len = 0;
-  pur_status st;
-  memset(c, 0, sizeof *c);
-  if (p == PUR_CODEX) {
-    if (pur_codex_auth_path([env[@"CODEX_HOME"] fileSystemRepresentation], home, path, sizeof path) != 0)
-      return PUR_UNEXPECTED;
-    if (pur_read_file(path, &buf, &len) != 0) return pur_read_codex_credentials(NULL, 0, c);
-    st = pur_read_codex_credentials(buf, len, c);
-    free(buf);
-    return st;
-  }
-  if (pur_claude_credentials_path([env[@"CLAUDE_CONFIG_DIR"] fileSystemRepresentation], home, path, sizeof path) != 0)
-    return PUR_UNEXPECTED;
-  if (pur_read_file(path, &buf, &len) == 0) {
-    st = pur_read_claude_credentials(buf, len, now_s(), c);
-    free(buf);
-    return st;
-  }
-  PURKeychainItemState item = PURClaudeKeychainItemState(NULL);
-  if (item == PURKeychainAbsent) return pur_read_claude_credentials(NULL, 0, now_s(), c);
-  if (!allowKeychain) return PUR_KEYCHAIN;
-  NSData *data = PURReadClaudeKeychainItem();
-  if (!data) return PUR_KEYCHAIN;
-  return pur_read_claude_credentials([data bytes], [data length], now_s(), c);
-}
-
-- (BOOL)renewClaude:(const pur_credentials *)before {
-  NSDictionary *env = [[NSProcessInfo processInfo] environment];
-  char claude[1024];
-  const char *argv[5];
-  NSString *cwd;
-  if (pur_find_claude([env[@"PATH"] UTF8String], is_executable, claude, sizeof claude) != 0) return NO;
-  cwd = [NSHomeDirectory() stringByAppendingPathComponent:@"Library/Caches/dev.mavergreen.purser"];
-  [[NSFileManager defaultManager] createDirectoryAtPath:cwd withIntermediateDirectories:YES attributes:nil error:NULL];
-  pur_renew_argv(claude, argv);
-  pur_run_with_timeout((char *const *)argv, [cwd fileSystemRepresentation], PUR_RENEW_STDIN_LINE, 0.8, 8);
-  return YES;
-}
-
-- (PURFetchResult)runFetch:(pur_provider)p allowKeychain:(BOOL)allowKeychain renewAllowed:(BOOL)renewAllowed {
-  PURFetchResult result;
-  pur_credentials creds;
-  BOOL renewed = NO;
-  memset(&result, 0, sizeof result);
-  result.status = [self readCredentials:p allowKeychain:allowKeychain into:&creds];
-  for (;;) {
-    if (result.status == PUR_OK) result.status = [self request:p credentials:&creds usage:&result.usage];
-    if (p != PUR_CLAUDE || result.status != PUR_NEEDS_REFRESH || renewed || !renewAllowed) break;
-    renewed = YES;
-    int64_t before = creds.expires_at;
-    if (![self renewClaude:&creds]) {
-      result.status = PUR_NO_CLAUDE;
-      break;
-    }
-    pur_status reread = [self readCredentials:p allowKeychain:allowKeychain into:&creds];
-    pur_renew_next next = pur_after_renewal(reread, before, creds.expires_at, &result.status);
-    if (next == PUR_RENEW_FAILED) result.renewFailed = YES;
-    if (next != PUR_RENEW_RETRY) break;
-    result.status = reread;
-  }
-  memset(&creds, 0, sizeof creds);
-  return result;
-}
-
-- (pur_status)request:(pur_provider)p credentials:(const pur_credentials *)c usage:(pur_usage *)usage {
-  static pur_request req;
-  __block NSData *body = nil;
-  __block NSInteger status = 0;
-  __block BOOL failed = NO;
-  dispatch_semaphore_t done = dispatch_semaphore_create(0);
-  NSMutableURLRequest *r;
-  int i;
-  pur_status st;
-  pur_usage_request(p, c, PURSER_VERSION, &req);
-  r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[NSString stringWithUTF8String:req.url]]
-                              cachePolicy:NSURLRequestReloadIgnoringLocalCacheData
-                          timeoutInterval:30];
-  for (i = 0; i < req.nheaders; i++)
-    [r setValue:[NSString stringWithUTF8String:req.value[i]] forHTTPHeaderField:[NSString stringWithUTF8String:req.name[i]]];
-  memset(&req, 0, sizeof req);
-  NSURLSessionDataTask *task = [_session dataTaskWithRequest:r
-               completionHandler:^(NSData *data, NSURLResponse *response, NSError *error) {
-                 if (error || ![response isKindOfClass:[NSHTTPURLResponse class]]) {
-                   failed = YES;
-                 } else {
-                   status = [(NSHTTPURLResponse *)response statusCode];
-                   body = data;
-                 }
-                 dispatch_semaphore_signal(done);
-               }];
-  [task resume];
-  if (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 60 * NSEC_PER_SEC)) != 0) {
-    [task cancel];
-    return pur_classify_response(p, 1, 0, NULL, 0);
-  }
-  st = pur_classify_response(p, failed ? 1 : 0, (int)status, [body bytes], [body length]);
-  if (st != PUR_OK) return st;
-  return p == PUR_CODEX ? pur_parse_codex_usage([body bytes], [body length], usage)
-                        : pur_parse_claude_usage([body bytes], [body length], usage);
 }
 
 @end

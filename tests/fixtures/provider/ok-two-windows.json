@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "name": "Claude",
+  "status": "ok",
+  "remaining_percent": 38,
+  "windows": [
+    {
+      "label": "Weekly",
+      "used_percent": 62,
+      "resets_at": 1797084000
+    },
+    {
+      "label": "5-hour",
+      "used_percent": 12,
+      "resets_at": "2026-12-08T20:40:00Z"
+    }
+  ]
+}

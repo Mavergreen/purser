@@ -5,22 +5,34 @@
 #include "purser.h"
 
 #define ELLIPSIS "\xe2\x80\xa6"
+#define MIDDOT " \xc2\xb7 "
 
 static int fits(int w, size_t n) { return w >= 0 && (size_t)w < n; }
 
-int pur_window_line(const char *label, const pur_window *w, int64_t now, const char *reset_text, char *buf,
-                    size_t n) {
+int pur_window_line(const pur_window *w, int64_t now, const char *reset_text, char *buf, size_t n) {
   int pct, wr;
-  if (!w->present) {
-    wr = snprintf(buf, n, "%s: not reported", label);
-  } else if (w->resets_at && w->resets_at <= now) {
-    wr = snprintf(buf, n, "%s: reset since last update", label);
-  } else {
+  if (!w || !w->label[0]) return 0;
+  if (w->resets_at && w->resets_at <= now) {
+    wr = snprintf(buf, n, "%s: reset since last update", w->label);
+  } else if (w->detail[0] && w->has_percent) {
     pct = (int)floor(pur_clamp_percent(w->used) + 0.5);
     if (w->resets_at && reset_text && *reset_text)
-      wr = snprintf(buf, n, "%s: %d%% used, resets %s", label, pct, reset_text);
+      wr = snprintf(buf, n, "%s: %s (%d%% used), resets %s", w->label, w->detail, pct, reset_text);
     else
-      wr = snprintf(buf, n, "%s: %d%% used", label, pct);
+      wr = snprintf(buf, n, "%s: %s (%d%% used)", w->label, w->detail, pct);
+  } else if (w->detail[0]) {
+    if (w->resets_at && reset_text && *reset_text)
+      wr = snprintf(buf, n, "%s: %s, resets %s", w->label, w->detail, reset_text);
+    else
+      wr = snprintf(buf, n, "%s: %s", w->label, w->detail);
+  } else if (w->has_percent) {
+    pct = (int)floor(pur_clamp_percent(w->used) + 0.5);
+    if (w->resets_at && reset_text && *reset_text)
+      wr = snprintf(buf, n, "%s: %d%% used, resets %s", w->label, pct, reset_text);
+    else
+      wr = snprintf(buf, n, "%s: %d%% used", w->label, pct);
+  } else {
+    wr = snprintf(buf, n, "%s: not reported", w->label);
   }
   return fits(wr, n);
 }
@@ -39,44 +51,29 @@ int pur_updated_line(const pur_state *s, int64_t now, char *buf, size_t n) {
   return fits(w, n);
 }
 
-int pur_status_line(pur_status st, pur_provider p, char *buf, size_t n) {
-  const char *cli = pur_provider_cli(p), *co = pur_provider_company(p);
+int pur_status_line(const pur_state *s, char *buf, size_t n) {
   int w;
-  switch (st) {
+  switch (s->status) {
   case PUR_OK:
     return 0;
   case PUR_CHECKING:
     w = snprintf(buf, n, "Checking" ELLIPSIS);
     break;
-  case PUR_NOT_SIGNED_IN:
-    w = snprintf(buf, n, "Not signed in: run \"%s\" to sign in", cli);
+  case PUR_TIMEOUT:
+    w = snprintf(buf, n, "Timed out");
     break;
-  case PUR_SIGN_IN_AGAIN:
-    w = snprintf(buf, n, "Signed out or expired: run \"%s\" to sign in again", cli);
-    break;
-  case PUR_NEEDS_REFRESH:
-    w = snprintf(buf, n, "Run \"%s\" to refresh", cli);
-    break;
-  case PUR_NO_CLAUDE:
-    w = snprintf(buf, n, "Can't find \"claude\" to refresh its login");
-    break;
-  case PUR_API_KEY_MODE:
-    w = snprintf(buf, n, "Codex is using an API key; usage limits apply only to ChatGPT sign-in");
-    break;
-  case PUR_KEYCHAIN:
-    w = snprintf(buf, n, "Claude's login is in the Keychain; allow access when asked");
-    break;
-  case PUR_OFFLINE:
-    w = snprintf(buf, n, "Couldn't reach %s (offline?)", co);
+  case PUR_ERROR:
+    w = snprintf(buf, n, "%s", s->message[0] ? s->message : "Unavailable");
     break;
   default:
-    w = snprintf(buf, n, "Unexpected response from %s", co);
+    w = snprintf(buf, n, "Unexpected output");
     break;
   }
   return fits(w, n);
 }
 
-static pur_row *push(pur_row *rows, int *count, int max, pur_row_kind kind, const char *title, int enabled) {
+static pur_row *push(pur_row *rows, int *count, int max, pur_row_kind kind, const char *title, int enabled,
+                     int indented) {
   pur_row *r;
   if (*count >= max) {
     *count = max + 1;
@@ -86,34 +83,97 @@ static pur_row *push(pur_row *rows, int *count, int max, pur_row_kind kind, cons
   memset(r, 0, sizeof *r);
   r->kind = kind;
   r->enabled = enabled;
+  r->indented = indented;
+  r->provider_index = -1;
+  r->remaining = -1;
   if (title) snprintf(r->title, sizeof r->title, "%s", title);
   return r;
 }
 
-int pur_menu_rows(pur_provider selected, const pur_state *s, int64_t now, const char *weekly_reset_text,
-                  const char *five_hour_reset_text, pur_row *rows, int max) {
+int pur_menu_rows(const pur_menu_provider *providers, int nproviders, int64_t now, pur_row *rows, int max) {
   char line[192];
-  int count = 0, i;
-  pur_row *r;
-  for (i = 0; i < 2; i++) {
-    r = push(rows, &count, max, PUR_ROW_PROVIDER, pur_provider_name((pur_provider)i), 1);
-    if (r) {
-      r->provider = (pur_provider)i;
-      r->checked = (pur_provider)i == selected;
+  int count = 0, i, enabled_count = 0;
+
+  for (i = 0; i < nproviders; i++) {
+    if (providers[i].enabled) enabled_count++;
+  }
+
+  if (nproviders == 0) {
+    push(rows, &count, max, PUR_ROW_INFO, "No providers installed", 0, 0);
+    push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0, 0);
+  } else if (enabled_count == 0) {
+    push(rows, &count, max, PUR_ROW_INFO, "No services enabled", 0, 0);
+    push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0, 0);
+  } else {
+    int shown = 0;
+    for (i = 0; i < nproviders; i++) {
+      const pur_menu_provider *p = &providers[i];
+      const pur_state *s = p->state;
+      pur_row *hdr;
+      int w;
+      if (!p->enabled) continue;
+      if (shown > 0) push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0, 0);
+      shown++;
+
+      hdr = push(rows, &count, max, PUR_ROW_SERVICE_HEADER, p->display_name, 1, 0);
+      if (hdr) {
+        hdr->provider_index = i;
+        hdr->remaining = pur_state_remaining(s);
+        hdr->stale = pur_is_stale(s, now);
+      }
+
+      if (s->has_last) {
+        for (w = 0; w < s->last.nwindows; w++) {
+          const char *rt = p->reset_texts ? p->reset_texts[w] : NULL;
+          if (pur_window_line(&s->last.windows[w], now, rt, line, sizeof line))
+            push(rows, &count, max, PUR_ROW_INFO, line, 0, 1);
+        }
+        if (pur_updated_line(s, now, line, sizeof line)) push(rows, &count, max, PUR_ROW_INFO, line, 0, 1);
+      }
+      if (pur_status_line(s, line, sizeof line)) push(rows, &count, max, PUR_ROW_INFO, line, 0, 1);
     }
+    push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0, 0);
   }
-  push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0);
-  if (s->has_last) {
-    if (pur_window_line("Weekly", &s->last.weekly, now, weekly_reset_text, line, sizeof line))
-      push(rows, &count, max, PUR_ROW_INFO, line, 0);
-    if (s->last.five_hour.present &&
-        pur_window_line("5-hour", &s->last.five_hour, now, five_hour_reset_text, line, sizeof line))
-      push(rows, &count, max, PUR_ROW_INFO, line, 0);
-    if (pur_updated_line(s, now, line, sizeof line)) push(rows, &count, max, PUR_ROW_INFO, line, 0);
-  }
-  if (pur_status_line(s->status, selected, line, sizeof line)) push(rows, &count, max, PUR_ROW_INFO, line, 0);
-  push(rows, &count, max, PUR_ROW_SEPARATOR, NULL, 0);
-  push(rows, &count, max, PUR_ROW_CHECK_FOR_UPDATES, "Check for Updates" ELLIPSIS, 1);
-  push(rows, &count, max, PUR_ROW_QUIT, "Quit", 1);
+
+  if (nproviders > 0) push(rows, &count, max, PUR_ROW_SERVICES_MENU, "Services", 1, 0);
+  push(rows, &count, max, PUR_ROW_CHECK_FOR_UPDATES, "Check for Updates" ELLIPSIS, 1, 0);
+  push(rows, &count, max, PUR_ROW_QUIT, "Quit", 1, 0);
   return count > max ? -1 : count;
+}
+
+int pur_tooltip_text(const pur_menu_provider *providers, int nproviders, int64_t now, char *buf, size_t n) {
+  size_t pos = 0;
+  int i, shown = 0;
+  if (!buf || n == 0) return 0;
+  buf[0] = '\0';
+  for (i = 0; i < nproviders; i++) {
+    const pur_menu_provider *p = &providers[i];
+    const pur_state *s = p->state;
+    double rem;
+    int w;
+    if (!p->enabled) continue;
+    rem = pur_state_remaining(s);
+    if (shown > 0) {
+      w = snprintf(buf + pos, n - pos, MIDDOT);
+      if (!fits(w, n - pos)) return 0;
+      pos += (size_t)w;
+    }
+    if (rem >= 0) {
+      int pct = (int)floor(pur_clamp_percent(rem) + 0.5);
+      if (pur_is_stale(s, now))
+        w = snprintf(buf + pos, n - pos, "%s: %d%% left (stale)", p->display_name, pct);
+      else
+        w = snprintf(buf + pos, n - pos, "%s: %d%% left", p->display_name, pct);
+    } else {
+      w = snprintf(buf + pos, n - pos, "%s: no data", p->display_name);
+    }
+    if (!fits(w, n - pos)) return 0;
+    pos += (size_t)w;
+    shown++;
+  }
+  if (shown == 0) {
+    int w = snprintf(buf, n, "Purser");
+    return fits(w, n);
+  }
+  return 1;
 }

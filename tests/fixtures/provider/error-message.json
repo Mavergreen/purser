@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "name": "Codex",
+  "status": "error",
+  "message": "Not signed in: run \"codex\" to sign in"
+}

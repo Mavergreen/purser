@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "name": "Antigravity",
+  "status": "ok",
+  "windows": [
+    {
+      "label": "Gemini",
+      "remaining_percent": 55,
+      "resets_at": "2026-12-08T22:00:00Z"
+    },
+    {
+      "label": "Claude / GPT",
+      "used_percent": 80,
+      "resets_at": 1797084000
+    }
+  ]
+}

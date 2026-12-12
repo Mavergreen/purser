@@ -4,44 +4,56 @@
 #include <stddef.h>
 #include <stdint.h>
 
-typedef enum { PUR_CLAUDE = 0, PUR_CODEX = 1 } pur_provider;
+#define PUR_MAX_PROVIDERS 16
+#define PUR_MAX_WINDOWS 8
+#define PUR_MAX_BARS PUR_MAX_PROVIDERS
+#define PUR_ICON_HEIGHT 36
+#define PUR_MAX_ICON_WIDTH (4 + PUR_MAX_BARS * 10 + (PUR_MAX_BARS - 1) * 4 + 4)
 
 typedef enum {
-  PUR_OK,
+  PUR_OK = 0,
   PUR_CHECKING,
-  PUR_NOT_SIGNED_IN,
-  PUR_SIGN_IN_AGAIN,
-  PUR_NEEDS_REFRESH,
-  PUR_NO_CLAUDE,
-  PUR_API_KEY_MODE,
-  PUR_KEYCHAIN,
-  PUR_OFFLINE,
+  PUR_ERROR,
+  PUR_TIMEOUT,
   PUR_UNEXPECTED
 } pur_status;
 
 typedef struct {
-  int present;
+  char label[64];
+  int has_percent;
   double used;
   int64_t resets_at;
+  char detail[96];
 } pur_window;
 
 typedef struct {
-  pur_window weekly, five_hour;
+  char name[64];
+  int has_remaining;
+  double remaining;
+  int nwindows;
+  pur_window windows[PUR_MAX_WINDOWS];
 } pur_usage;
 
 typedef struct {
-  char token[8192];
-  char account_id[256];
-  int64_t expires_at, refresh_expires_at;
-} pur_credentials;
+  pur_status status;
+  char name[64];
+  char message[160];
+  pur_usage usage;
+} pur_provider_result;
 
 typedef struct {
   pur_usage last;
   int has_last;
-  int64_t last_success, last_fetch_start, last_renew_failure;
+  int64_t last_success, last_fetch_start;
   pur_status status;
+  char message[160];
   int fetching;
 } pur_state;
+
+typedef struct {
+  char id[64];
+  char path[1024];
+} pur_discovered;
 
 typedef enum {
   PUR_RESET_NONE,
@@ -51,18 +63,16 @@ typedef enum {
   PUR_RESET_LATER
 } pur_reset_form;
 
-#define PUR_MAX_HEADERS 6
 typedef struct {
-  char url[128];
-  int nheaders;
-  char name[PUR_MAX_HEADERS][32];
-  char value[PUR_MAX_HEADERS][8300];
-} pur_request;
+  double remaining;
+  int stale;
+} pur_bar;
 
 typedef enum {
-  PUR_ROW_PROVIDER,
+  PUR_ROW_SERVICE_HEADER,
   PUR_ROW_INFO,
   PUR_ROW_SEPARATOR,
+  PUR_ROW_SERVICES_MENU,
   PUR_ROW_CHECK_FOR_UPDATES,
   PUR_ROW_QUIT
 } pur_row_kind;
@@ -70,54 +80,48 @@ typedef enum {
 typedef struct {
   pur_row_kind kind;
   char title[192];
-  int enabled, checked;
-  pur_provider provider;
+  int enabled;
+  int indented;
+  int provider_index;
+  double remaining;
+  int stale;
 } pur_row;
 
-const char *pur_provider_name(pur_provider p);
-const char *pur_provider_company(pur_provider p);
-const char *pur_provider_cli(pur_provider p);
+typedef struct {
+  const char *id;
+  const char *display_name;
+  int enabled;
+  const pur_state *state;
+  const char *const *reset_texts;
+} pur_menu_provider;
+
 double pur_clamp_percent(double v);
 int pur_read_file(const char *path, char **buf, size_t *len);
+void pur_title_case_id(const char *id, char *buf, size_t n);
 
 int64_t pur_parse_iso8601(const char *s);
-pur_status pur_parse_claude_usage(const char *body, size_t len, pur_usage *out);
-pur_status pur_parse_codex_usage(const char *body, size_t len, pur_usage *out);
+void pur_parse_provider_output(const char *body, size_t len, pur_provider_result *out);
 
-int pur_claude_credentials_path(const char *claude_config_dir, const char *home, char *buf, size_t n);
-int pur_codex_auth_path(const char *codex_home, const char *home, char *buf, size_t n);
-pur_status pur_read_claude_credentials(const char *json, size_t len, int64_t now, pur_credentials *out);
-pur_status pur_read_codex_credentials(const char *json, size_t len, pur_credentials *out);
-
-void pur_usage_request(pur_provider p, const pur_credentials *c, const char *app_version, pur_request *out);
-pur_status pur_classify_response(pur_provider p, int transport_failed, int http_status, const char *body,
-                                 size_t len);
+int pur_discover_providers(const char *const *dirs, int ndirs, pur_discovered *out, int max);
+void pur_run_provider(const char *path, int interactive, const char *app_version, int timeout_s,
+                      pur_provider_result *out);
 
 void pur_state_init(pur_state *s);
 int pur_begin_fetch(pur_state *s, int64_t now);
-void pur_finish_fetch(pur_state *s, pur_status st, const pur_usage *u, int64_t now);
+void pur_finish_fetch(pur_state *s, const pur_provider_result *res, int64_t now);
 int pur_is_stale(const pur_state *s, int64_t now);
+double pur_state_remaining(const pur_state *s);
 int pur_should_fetch_on_menu_open(const pur_state *s, int64_t now);
-int pur_renewal_allowed(const pur_state *s, int64_t now);
 pur_reset_form pur_reset_form_for(int64_t resets_at, int64_t now);
-int pur_window_line(const char *label, const pur_window *w, int64_t now, const char *reset_text, char *buf,
-                    size_t n);
+
+int pur_window_line(const pur_window *w, int64_t now, const char *reset_text, char *buf, size_t n);
 int pur_updated_line(const pur_state *s, int64_t now, char *buf, size_t n);
-int pur_status_line(pur_status st, pur_provider p, char *buf, size_t n);
-int pur_menu_rows(pur_provider selected, const pur_state *s, int64_t now, const char *weekly_reset_text,
-                  const char *five_hour_reset_text, pur_row *rows, int max);
+int pur_status_line(const pur_state *s, char *buf, size_t n);
+int pur_menu_rows(const pur_menu_provider *providers, int nproviders, int64_t now, pur_row *rows, int max);
+int pur_tooltip_text(const pur_menu_provider *providers, int nproviders, int64_t now, char *buf, size_t n);
 
-void pur_icon_alpha(double remaining, int stale, uint8_t out[36 * 36]);
-
-int pur_find_claude(const char *path_env, int (*is_exec)(const char *path), char *out, size_t n);
-int pur_run_with_timeout(char *const argv[], const char *cwd, const char *stdin_line, double resend_every_s,
-                         int timeout_s);
-void pur_renew_argv(const char *claude, const char *argv[5]);
-
-/* What to do after the CLI ran, given the status of re-reading the credentials and their expiry before and
-   after. A failed re-read stops with its own status and never retries on the expiry it could not read. */
-typedef enum { PUR_RENEW_RETRY, PUR_RENEW_FAILED, PUR_RENEW_STOP } pur_renew_next;
-pur_renew_next pur_after_renewal(pur_status reread, int64_t before, int64_t after, pur_status *status);
-extern const char *const PUR_RENEW_STDIN_LINE;
+void pur_icon_capsule_alpha(double remaining, int stale, uint8_t out[36 * 36]);
+void pur_icon_bars_size(int count, int *out_w, int *out_h);
+void pur_icon_bars_alpha(const pur_bar *bars, int count, int *out_w, int *out_h, uint8_t *out);
 
 #endif

@@ -45,7 +45,7 @@ done
 if ! $cc -fobjc-arc -Wall -Wextra -Wno-unused-parameter -Werror -mmacosx-version-min=10.9 \
     -I"$repo/src/core" -I"$repo/src/mac" -I"$repo/tests/core" -o "$tmp/mac-tests" \
     "$repo/tests/mac/mac_test.m" "$repo/src/mac/PURMac.m" "$tmp"/*.o \
-    -framework Cocoa -framework Security -lm; then
+    -framework Cocoa -lm; then
   echo "FAIL: the Mac shell's tests do not compile with $cc" >&2
   exit 1
 fi

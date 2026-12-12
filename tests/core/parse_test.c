@@ -3,87 +3,83 @@
 #include "check.h"
 #include "purser.h"
 
-static pur_status parse(pur_status (*fn)(const char *, size_t, pur_usage *), const char *rel, pur_usage *u) {
-  size_t n;
-  char *b = fixture(rel, &n);
-  pur_status st = fn(b, n, u);
-  free(b);
-  return st;
-}
-
-static void claude_tests(void) {
-  pur_usage u;
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/usage-live.json", &u), PUR_OK);
-  CHECK_INT(u.weekly.present, 1);
-  CHECK_NEAR(u.weekly.used, 89.0, 1e-9);
-  CHECK_INT(u.weekly.resets_at, 1797076800);
-  CHECK_INT(u.five_hour.present, 0);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/both-windows.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 61.6, 1e-9);
-  CHECK_INT(u.weekly.resets_at, 1797084000);
-  CHECK_INT(u.five_hour.present, 1);
-  CHECK_NEAR(u.five_hour.used, 12, 1e-9);
-  CHECK_INT(u.five_hour.resets_at, 1796762400);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/no-weekly.json", &u), PUR_OK);
-  CHECK_INT(u.weekly.present, 0);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/over-100.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 100, 1e-9);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/string-percent.json", &u), PUR_UNEXPECTED);
-  CHECK_INT(u.weekly.present, 0);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "claude/fractional-reset.json", &u), PUR_OK);
-  CHECK_INT(u.weekly.resets_at, 1797084000);
-
-  CHECK_INT(parse(pur_parse_claude_usage, "not-json.html", &u), PUR_UNEXPECTED);
-  CHECK_INT(u.weekly.present, 0);
-  CHECK_INT(pur_parse_claude_usage("[1,2]", 5, &u), PUR_UNEXPECTED);
-}
-
-static void codex_tests(void) {
-  pur_usage u;
-  CHECK_INT(parse(pur_parse_codex_usage, "codex/usage-live.json", &u), PUR_OK);
-  CHECK_INT(u.weekly.present, 1);
-  CHECK_NEAR(u.weekly.used, 100, 1e-9);
-  CHECK_INT(u.weekly.resets_at, 1797108436);
-  CHECK_INT(u.five_hour.present, 0);
-
-  CHECK_INT(parse(pur_parse_codex_usage, "codex/both-windows.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 61.6, 1e-9);
-  CHECK_INT(u.weekly.resets_at, 1797084000);
-  CHECK_NEAR(u.five_hour.used, 12, 1e-9);
-  CHECK_INT(u.five_hour.resets_at, 1797205200);
-
-  CHECK_INT(parse(pur_parse_codex_usage, "codex/windows-swapped.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 40, 1e-9);
-  CHECK_NEAR(u.five_hour.used, 7, 1e-9);
-
-  CHECK_INT(parse(pur_parse_codex_usage, "codex/no-window-seconds.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 40, 1e-9);
-  CHECK_NEAR(u.five_hour.used, 7, 1e-9);
-
-  CHECK_INT(parse(pur_parse_codex_usage, "codex/negative.json", &u), PUR_OK);
-  CHECK_NEAR(u.weekly.used, 0, 1e-9);
-
-  CHECK_INT(parse(pur_parse_codex_usage, "not-json.html", &u), PUR_UNEXPECTED);
-  CHECK_INT(u.weekly.present, 0);
-  CHECK_INT(pur_parse_codex_usage("{\"rate_limit\":{\"primary_window\":{\"used_percent\":\"5\"}}}", strlen("{\"rate_limit\":{\"primary_window\":{\"used_percent\":\"5\"}}}"), &u),
-            PUR_UNEXPECTED);
-}
-
-static void iso8601_tests(void) {
-  CHECK_INT(pur_parse_iso8601("2026-12-12T14:00:00Z"), 1797084000);
-  CHECK_INT(pur_parse_iso8601("2026-12-12T09:00:00-05:00"), 1797084000);
-  CHECK_INT(pur_parse_iso8601("2026-12-12T14:00:00.123456+00:00"), 1797084000);
-  CHECK_INT(pur_parse_iso8601("garbage"), 0);
-  CHECK_INT(pur_parse_iso8601(""), 0);
-}
-
 void run_parse_tests(void) {
-  claude_tests();
-  codex_tests();
-  iso8601_tests();
+  char *buf;
+  size_t len;
+  pur_provider_result r;
+
+  CHECK_INT(pur_parse_iso8601("2026-12-08T20:40:00Z"), 1796762400);
+  CHECK_INT(pur_parse_iso8601("2026-12-08T20:40:00.123456Z"), 1796762400);
+  CHECK_INT(pur_parse_iso8601("2026-12-08T15:40:00-05:00"), 1796762400);
+  CHECK_INT(pur_parse_iso8601("2026-12-08T22:10:00+01:30"), 1796762400);
+  CHECK_INT(pur_parse_iso8601("not-a-date"), 0);
+  CHECK_INT(pur_parse_iso8601("2026-13-01T00:00:00Z"), 0);
+
+  buf = fixture("provider/ok-two-windows.json", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_OK);
+  CHECK_STR(r.name, "Claude");
+  CHECK_INT(r.usage.has_remaining, 1);
+  CHECK_NEAR(r.usage.remaining, 38.0, 1e-9);
+  CHECK_INT(r.usage.nwindows, 2);
+  CHECK_STR(r.usage.windows[0].label, "Weekly");
+  CHECK_INT(r.usage.windows[0].has_percent, 1);
+  CHECK_NEAR(r.usage.windows[0].used, 62.0, 1e-9);
+  CHECK_INT(r.usage.windows[0].resets_at, 1797084000);
+  CHECK_STR(r.usage.windows[1].label, "5-hour");
+  CHECK_NEAR(r.usage.windows[1].used, 12.0, 1e-9);
+  CHECK_INT(r.usage.windows[1].resets_at, 1796762400);
+
+  buf = fixture("provider/ok-tightest-fallback.json", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_OK);
+  CHECK_STR(r.name, "Antigravity");
+  CHECK_INT(r.usage.has_remaining, 1);
+  CHECK_NEAR(r.usage.remaining, 20.0, 1e-9);
+  CHECK_INT(r.usage.nwindows, 2);
+  CHECK_STR(r.usage.windows[0].label, "Gemini");
+  CHECK_NEAR(r.usage.windows[0].used, 45.0, 1e-9);
+  CHECK_STR(r.usage.windows[1].label, "Claude / GPT");
+  CHECK_NEAR(r.usage.windows[1].used, 80.0, 1e-9);
+
+  buf = fixture("provider/ok-detail.json", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_OK);
+  CHECK_STR(r.name, "Cloud Budget");
+  CHECK_NEAR(r.usage.remaining, 29.0, 1e-9);
+  CHECK_INT(r.usage.nwindows, 2);
+  CHECK_STR(r.usage.windows[0].detail, "$14.20 / $20.00");
+  CHECK_INT(r.usage.windows[0].has_percent, 1);
+  CHECK_STR(r.usage.windows[1].detail, "420 / 500 credits");
+  CHECK_INT(r.usage.windows[1].has_percent, 0);
+
+  buf = fixture("provider/error-message.json", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_ERROR);
+  CHECK_STR(r.name, "Codex");
+  CHECK_STR(r.message, "Not signed in: run \"codex\" to sign in");
+
+  buf = fixture("provider/bad-version.json", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_UNEXPECTED);
+
+  buf = fixture("not-json.html", &len);
+  pur_parse_provider_output(buf, len, &r);
+  free(buf);
+  CHECK_INT(r.status, PUR_UNEXPECTED);
+
+  pur_parse_provider_output("", 0, &r);
+  CHECK_INT(r.status, PUR_UNEXPECTED);
+
+  {
+    const char *err_no_msg = "{\"version\":1,\"status\":\"error\"}";
+    pur_parse_provider_output(err_no_msg, strlen(err_no_msg), &r);
+    CHECK_INT(r.status, PUR_ERROR);
+    CHECK_STR(r.message, "Unavailable");
+  }
 }

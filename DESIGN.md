@@ -14,37 +14,93 @@ None.
 ## Status menu
 
 ```
-Claude                       (radio; checked when selected)
-Codex                        (radio)
+[▓▓▓░] Antigravity                         (enabled; click to refresh; inline capsule icon)
+    Gemini: 45% used, resets 5:00 PM       (disabled, indented)
+    Claude / GPT: 80% used, resets Thu 9:00 AM
+    Updated 2 min ago
 ──────────
-Weekly: 62% used, resets Sat 9:00 AM      (disabled)
-5-hour: 12% used, resets 3:40 PM          (disabled)
-Updated 2 min ago                         (disabled)
-<status line, when not OK>                (disabled)
+[▓▓▓░] Claude
+    Weekly: 62% used, resets Sat 9:00 AM
+    5-hour: 12% used, resets 3:40 PM
+    Updated 2 min ago
 ──────────
+Services                                ▸  (checkmarks to enable/disable discovered providers)
 Check for Updates…
 Quit
 ```
 
-The 5-hour line appears only when the provider reports a five-hour window. With no data yet, the
-info lines are replaced by the status line alone (for example `Checking…`).
+When only one service is enabled, only its section appears above the `Services` submenu — users with
+a single installed product see no clutter from uninstalled services. When no providers are installed,
+the menu displays `No providers installed` without a `Services` submenu. With no data yet for an
+enabled service, its info lines are replaced by its status line (`Checking…`, or an error message).
 
 ## Menu-bar icon
 
-CodexBar's one-bar meter in its "bars" style: a plain capsule whose fill shows how much of the
-weekly limit is left, the same for both providers, as the maintainer runs CodexBar. Drawn at 2×
-(36×36 px) as a template image; it dims when the numbers are stale.
+Adaptive monochrome template image rendered at 2× (`36 px` / `18 pt` tall), dimming individual meters
+when stale (`> 15 min` old, errored, no data, or a window's reset time has passed):
 
-## Claude login renewal
+- **0–1 enabled services:** CodexBar's single horizontal capsule (`36×36 px`), fill showing remaining
+  percentage left-to-right.
+- **2+ enabled services:** compact side-by-side vertical rounded bars (`10 px` wide for 2–4 services,
+  `8 px` wide for 5+, `4 px` gap, `28 px` tall — exact integer points on 1× Mavericks displays),
+  filled bottom-to-top in left-to-right order matching the menu top-to-bottom. A hover tooltip lists
+  each enabled service's remaining percentage.
 
-Claude Code's access token lasts about eight hours. When Purser finds it expired (and the refresh
-token still valid), it has the `claude` CLI renew its own login; Purser never writes the credentials.
-It runs `/usr/bin/script -q /dev/null <claude>` (a pseudo-terminal, as CodexBar does), writes
-`/status` and a carriage return every 0.8 s, and stops it after 8 s. `/status` is a local command:
-no prompt reaches the model. Success means `expiresAt` in the credentials file moved later. After a
-failure Purser waits 30 minutes before trying again.
+## Provider protocol (v1)
 
-`claude` is looked for at `/usr/local/mavergreen/bin/claude`, then on `PATH`.
+Purser contains no service-specific credential, network, or parsing logic. Each budgeted service
+ships an executable (or symlink to one) in a drop-in directory:
 
-Still to try once a token on the maintainer's 10.9 box has expired: whether `claude auth status` or
-`claude doctor` renews the login more cheaply; if one does, it replaces the pseudo-terminal session.
+1. `~/Library/Application Support/Purser/providers/` (user drop-ins; takes precedence on duplicate IDs)
+2. `/usr/local/mavergreen/share/purser/providers/` (shared drop-ins)
+3. `/usr/local/mavergreen/*/share/purser/providers/` (Mavergreen packages, inside each product's own prefix so Purser updates never touch them and `mavergreen uninstall` cleans them up automatically)
+
+Set `PURSER_PROVIDERS_DIR` (colon-separated) to override the search path.
+
+Purser scans these directories for executable regular files (ignoring dotfiles and subdirectories),
+sorts them lexicographically by filename (provider ID), enables all discovered providers by default
+(disabled IDs are stored in `NSUserDefaults` under `disabledProviders`), and polls enabled providers
+concurrently at launch, every 5 minutes, on wake, on menu open (per-provider 60 s throttle), and on
+click.
+
+### Environment passed to providers
+
+- `PURSER_PROTOCOL=1`
+- `PURSER_INTERACTIVE=0` (background timer / launch / wake) or `1` (menu open / manual refresh / newly enabled)
+- `PURSER_VERSION=<app version>`
+- `PATH` includes `/usr/local/mavergreen/bin`
+
+### Output JSON (stdout, UTF-8, max 64 KiB, 30 s timeout)
+
+Success:
+
+```json
+{
+  "version": 1,
+  "name": "Claude",
+  "status": "ok",
+  "remaining_percent": 38,
+  "windows": [
+    { "label": "Weekly", "used_percent": 62, "resets_at": 1797084000 },
+    { "label": "5-hour", "used_percent": 12, "resets_at": "2026-12-08T20:40:00Z" }
+  ]
+}
+```
+
+Error (honored even if the provider exits non-zero; Purser keeps last good numbers dimmed and shows `message`):
+
+```json
+{
+  "version": 1,
+  "name": "Codex",
+  "status": "error",
+  "message": "Not signed in: run \"codex\" to sign in"
+}
+```
+
+- `name` is optional; Purser falls back to the last seen name or title-cased filename.
+- `remaining_percent` (0–100) drives the bar; if omitted, Purser uses the lowest remaining percentage
+  across `windows` (tightest quota).
+- Each window may provide `used_percent` or `remaining_percent`, an optional `detail` string (for
+  non-percentage budgets such as currency or credits), and an optional `resets_at` (Unix epoch
+  seconds or ISO 8601 timestamp).

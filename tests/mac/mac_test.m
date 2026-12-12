@@ -1,7 +1,5 @@
 #import <Cocoa/Cocoa.h>
 #include <stdlib.h>
-#include <unistd.h>
-#import <Security/Security.h>
 
 #include "check.h"
 #import "PURMac.h"
@@ -33,7 +31,7 @@ static void reset_text_tests(void) {
 }
 
 static void icon_tests(void) {
-  NSImage *img = PURIconImage(50, NO);
+  NSImage *img = PURCapsuleIconImage(50, NO);
   NSBitmapImageRep *rep;
   CHECK([img isTemplate]);
   CHECK_NEAR([img size].width, 18, 1e-9);
@@ -46,36 +44,45 @@ static void icon_tests(void) {
   CHECK_NEAR([[rep colorAtX:7 y:35 - 18] alphaComponent], 1.0, 0.03);
   CHECK_NEAR([[rep colorAtX:28 y:35 - 14] alphaComponent], 0.20, 0.03);
   CHECK_NEAR([[rep colorAtX:3 y:35 - 10] alphaComponent], 0.0, 0.03);
+
+  {
+    pur_bar three[3] = {{100, 0}, {50, 0}, {50, 1}};
+    NSImage *multi = PURBarsIconImage(three, 3);
+    NSBitmapImageRep *mrep = (NSBitmapImageRep *)[[multi representations] objectAtIndex:0];
+    CHECK([multi isTemplate]);
+    CHECK_NEAR([multi size].width, 23, 1e-9);
+    CHECK_NEAR([multi size].height, 18, 1e-9);
+    CHECK_INT([mrep pixelsWide], 46);
+    CHECK_INT([mrep pixelsHigh], 36);
+    CHECK_NEAR([[mrep colorAtX:23 y:35 - 10] alphaComponent], 1.0, 0.03);
+    CHECK_NEAR([[mrep colorAtX:23 y:35 - 24] alphaComponent], 0.20, 0.03);
+  }
 }
 
 static void defaults_tests(void) {
   NSString *suite = @"dev.mavergreen.purser.test";
   NSUserDefaults *d = [[NSUserDefaults alloc] initWithSuiteName:suite];
   [d removePersistentDomainForName:suite];
-  CHECK_INT(PURSelectedProvider(d), PUR_CLAUDE);
-  PURSetSelectedProvider(d, PUR_CODEX);
-  CHECK_INT(PURSelectedProvider(d), PUR_CODEX);
-  CHECK_STR([[d stringForKey:@"selectedProvider"] UTF8String], "codex");
-  [d setObject:@"bogus" forKey:@"selectedProvider"];
-  CHECK_INT(PURSelectedProvider(d), PUR_CLAUDE);
+  CHECK(!PURProviderDisabled(d, @"claude"));
+  PURSetProviderDisabled(d, @"codex", YES);
+  CHECK(!PURProviderDisabled(d, @"claude"));
+  CHECK(PURProviderDisabled(d, @"codex"));
+  PURSetProviderDisabled(d, @"codex", NO);
+  CHECK(!PURProviderDisabled(d, @"codex"));
   [d removePersistentDomainForName:suite];
 }
 
-/* A locked keychain is reported as locked without a search, so a background check never asks to unlock it. */
-static void keychain_tests(void) {
-  static const char svc[] = "Claude Code-credentials", pw[] = "purser-test";
-  NSString *path = [NSTemporaryDirectory()
-      stringByAppendingPathComponent:[NSString stringWithFormat:@"purser-test-%d.keychain", (int)getpid()]];
-  SecKeychainRef kc = NULL;
-  CHECK(SecKeychainCreate([path fileSystemRepresentation], (UInt32)strlen(pw), pw, NO, NULL, &kc) == errSecSuccess);
-  if (!kc) return;
-  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainAbsent);
-  CHECK(SecKeychainAddGenericPassword(kc, (UInt32)strlen(svc), svc, 4, "test", 6, "secret", NULL) == errSecSuccess);
-  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainPresent);
-  CHECK(SecKeychainLock(kc) == errSecSuccess);
-  CHECK_INT(PURClaudeKeychainItemState(kc), PURKeychainLocked);
-  SecKeychainDelete(kc);
-  CFRelease(kc);
+static void dirs_tests(void) {
+  NSArray *def = PURProviderDirectories(@"/Users/test", nil);
+  CHECK_INT([def count], 3);
+  CHECK_STR([[def objectAtIndex:0] UTF8String], "/Users/test/Library/Application Support/Purser/providers");
+  CHECK_STR([[def objectAtIndex:1] UTF8String], "/usr/local/mavergreen/share/purser/providers");
+  CHECK_STR([[def objectAtIndex:2] UTF8String], "/usr/local/mavergreen/*/share/purser/providers");
+
+  NSArray *ovr = PURProviderDirectories(@"/Users/test", @"/tmp/a::/tmp/b");
+  CHECK_INT([ovr count], 2);
+  CHECK_STR([[ovr objectAtIndex:0] UTF8String], "/tmp/a");
+  CHECK_STR([[ovr objectAtIndex:1] UTF8String], "/tmp/b");
 }
 
 int main(void) {
@@ -83,7 +90,7 @@ int main(void) {
     reset_text_tests();
     icon_tests();
     defaults_tests();
-    keychain_tests();
+    dirs_tests();
   }
   if (check_failures) {
     printf("mac tests: %d failures\n", check_failures);

@@ -80,5 +80,5 @@ target_compile_options(purser PRIVATE -fobjc-arc -Wall -Wextra -Wno-unused-param
 target_compile_definitions(purser PRIVATE
   PURSER_VERSION="${PURSER_VERSION}"
   PURSER_UPDATER_APP_PATH="/${PURSER_UPDATER_APP}")
-target_link_libraries(purser PRIVATE purser_core "-framework Cocoa" "-framework Security")
+target_link_libraries(purser PRIVATE purser_core "-framework Cocoa")
 mavericks_assert_binary_compatible(purser)

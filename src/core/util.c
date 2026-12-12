@@ -1,18 +1,36 @@
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 
 #include "purser.h"
 
-const char *pur_provider_name(pur_provider p) { return p == PUR_CODEX ? "Codex" : "Claude"; }
-
-const char *pur_provider_company(pur_provider p) { return p == PUR_CODEX ? "OpenAI" : "Anthropic"; }
-
-const char *pur_provider_cli(pur_provider p) { return p == PUR_CODEX ? "codex" : "claude"; }
-
 double pur_clamp_percent(double v) {
   if (!(v >= 0)) return 0;
   if (v > 100) return 100;
   return v;
+}
+
+void pur_title_case_id(const char *id, char *buf, size_t n) {
+  size_t i = 0;
+  int cap = 1;
+  if (!buf || n == 0) return;
+  if (!id) {
+    buf[0] = '\0';
+    return;
+  }
+  while (*id && i + 1 < n) {
+    unsigned char c = (unsigned char)*id++;
+    if (c == '-' || c == '_') {
+      buf[i++] = ' ';
+      cap = 1;
+    } else if (cap) {
+      buf[i++] = (char)toupper(c);
+      cap = 0;
+    } else {
+      buf[i++] = (char)c;
+    }
+  }
+  buf[i] = '\0';
 }
 
 int pur_read_file(const char *path, char **buf, size_t *len) {

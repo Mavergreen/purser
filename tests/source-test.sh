@@ -32,8 +32,8 @@ if grep -n 'DISPATCH_TIME_FOREVER' "$controller" >/dev/null; then
   echo "FAIL: PURStatusController.m: waits forever on a fetch" >&2
   fail=1
 fi
-grep -q 'setTimeoutIntervalForResource:' "$controller" ||
-  { echo "FAIL: PURStatusController.m: the session has no resource timeout (the default is 7 days)" >&2; fail=1; }
+grep -q 'PUR_PROVIDER_TIMEOUT_S' "$controller" ||
+  { echo "FAIL: PURStatusController.m: provider runs have no timeout" >&2; fail=1; }
 
 plist="$repo/Info.plist.in"
 value_after() {
