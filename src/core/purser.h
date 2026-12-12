@@ -45,6 +45,7 @@ typedef struct {
   pur_usage last;
   int has_last;
   int64_t last_success, last_fetch_start;
+  int last_fetch_interactive;
   pur_status status;
   char message[160];
   int fetching;
@@ -107,7 +108,7 @@ void pur_run_provider(const char *path, int interactive, const char *app_version
                       pur_provider_result *out);
 
 void pur_state_init(pur_state *s);
-int pur_begin_fetch(pur_state *s, int64_t now);
+int pur_begin_fetch(pur_state *s, int interactive, int64_t now);
 void pur_finish_fetch(pur_state *s, const pur_provider_result *res, int64_t now);
 int pur_is_stale(const pur_state *s, int64_t now);
 double pur_state_remaining(const pur_state *s);

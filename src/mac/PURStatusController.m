@@ -309,7 +309,7 @@ static int64_t now_s(void) { return (int64_t)[[NSDate date] timeIntervalSince197
 }
 
 - (void)fetchSlot:(PURProviderSlot *)slot interactive:(BOOL)interactive {
-  if (!pur_begin_fetch(&slot->_state, now_s())) return;
+  if (!pur_begin_fetch(&slot->_state, interactive ? 1 : 0, now_s())) return;
   NSString *providerID = [slot.providerID copy];
   NSString *path = [slot.path copy];
   dispatch_async(_queue, ^{

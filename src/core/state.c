@@ -10,10 +10,11 @@ void pur_state_init(pur_state *s) {
   s->status = PUR_CHECKING;
 }
 
-int pur_begin_fetch(pur_state *s, int64_t now) {
+int pur_begin_fetch(pur_state *s, int interactive, int64_t now) {
   if (s->fetching) return 0;
   s->fetching = 1;
   s->last_fetch_start = now;
+  s->last_fetch_interactive = interactive ? 1 : 0;
   return 1;
 }
 
@@ -56,6 +57,7 @@ double pur_state_remaining(const pur_state *s) {
 
 int pur_should_fetch_on_menu_open(const pur_state *s, int64_t now) {
   if (s->fetching) return 0;
+  if (!s->last_fetch_interactive && s->status != PUR_OK) return 1;
   return !s->last_fetch_start || now - s->last_fetch_start > 60;
 }
 

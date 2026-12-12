@@ -1,0 +1,1 @@
+Opening the Purser menu now immediately retries a provider whose background check failed.
